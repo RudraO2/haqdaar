@@ -75,10 +75,15 @@ export function plainReply(s: Session): string {
   }
 
   if (event.type === "message") {
+    if (decision.cashless.status === "ask_now") lines.push(decision.cashless.advice);
     lines.push(decision.reason);
     if (c.money && c.route === "hit_and_run") lines.push(t(lang, `The amount fixed by law is ${rupees(c.money.net)}.`, `कानून में तय राशि ${rupees(c.money.net)} है।`));
-    if (decision.cashless.status === "ask_now") lines.push(decision.cashless.advice);
+    if (decision.applicant) lines.push(decision.applicant);
     if (decision.timeNote) lines.push(decision.timeNote);
+    if (missing.length && !waiting.length) {
+      lines.push(t(lang, `Start with this paper: ${docName(missing[0], lang)}.`, `पहले यह कागज़ लें: ${docName(missing[0], lang)}।`), howToGet(missing[0], lang, c.facts));
+      return lines.join(" ");
+    }
   }
   for (const x of conflicts) {
     lines.push(
@@ -92,7 +97,7 @@ export function plainReply(s: Session): string {
   if (missing.length) {
     lines.push(
       t(lang, `Still needed: ${missing.map((m) => docName(m, lang)).join(", ")}.`, `अभी चाहिए: ${missing.map((m) => docName(m, lang)).join(", ")}।`),
-      howToGet(missing[0], lang),
+      howToGet(missing[0], lang, c.facts),
     );
   }
   if (waiting.length) lines.push(t(lang, "The drafts are ready. Please read them and approve them.", "ड्राफ्ट तैयार हैं। कृपया पढ़कर मंज़ूरी दें।"));

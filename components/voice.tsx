@@ -167,6 +167,8 @@ export function Dictate({
         void transcribe();
       };
       mic.start();
+      // The speech API refuses clips over 30 seconds. Stop early; the person taps again to continue.
+      setTimeout(() => mic.state === "recording" && mic.stop(), 28_000);
       setState("recording");
     } catch {
       stream?.getTracks().forEach((track) => track.stop());

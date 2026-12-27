@@ -8,8 +8,12 @@ const MONTHS: Record<string, number> = {
   सितंबर: 9, सितम्बर: 9, अक्टूबर: 10, अक्तूबर: 10, नवंबर: 11, नवम्बर: 11, दिसंबर: 12, दिसम्बर: 12,
 };
 
+/** Digits of the Indian scripts, Devanagari to Malayalam. Each script has them at the same place in its block. */
 export function latinDigits(text: string): string {
-  return text.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966));
+  return text.replace(/[\u0900-\u0d7f]/g, (ch) => {
+    const digit = (ch.charCodeAt(0) % 0x80) - 0x66;
+    return digit >= 0 && digit <= 9 ? String(digit) : ch;
+  });
 }
 
 function build(year: number, month: number, day: number): string | undefined {

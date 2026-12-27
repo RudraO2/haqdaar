@@ -30,6 +30,15 @@ export function extractFacts(message: string, now: string): Partial<Record<keyof
   else if (/मेरे पति/.test(text)) facts.relation = "पत्नी";
   else if (/मेरी पत्नी/.test(text)) facts.relation = "पति";
 
+  // "My leg is broken" or "a car hit me": the injured person is the one writing.
+  const self =
+    /\b(?:hit|knocked|injured|struck) (?:me|my (?:scooter|bike|motorcycle|cycle|car|auto))\b|\bI (?:was|got) (?:hit|injured|hurt|knocked)|\bmy (?:leg|arm|hand|head|knee|hip|back|foot|shoulder)\b/i.test(text) ||
+    /(मुझे .*(?:टक्कर|चोट)|मेरा (?:पैर|हाथ|सिर)|मेरे (?:पैर|हाथ|सिर))/.test(text);
+  if (self && !relation && !facts.victimName) {
+    facts.relation = "self";
+    if (facts.claimantName) facts.victimName = facts.claimantName;
+  }
+
   if (/\b(died|dead|death|passed away|killed|no more)\b/i.test(text) || /(मौत|मृत्यु|देहांत|गुज़र गए|गुजर गए|नहीं रहे)/.test(text)) facts.severity = "death";
   else if (/\b(fractur|broken|broke|surgery|operation|icu|serious|grievous|head injury)/i.test(text) || /(फ्रैक्चर|टूट|ऑपरेशन|गंभीर|आईसीयू)/.test(text)) facts.severity = "grievous";
 
@@ -43,7 +52,7 @@ export function extractFacts(message: string, now: string): Partial<Record<keyof
   else if (/\b(yesterday|last night)\b/i.test(text) || /कल/.test(text)) facts.accidentDate = addDays(now, -1);
   else if (/\b(today|just now|this morning|an hour ago|hours? ago)\b/i.test(text) || /(आज|अभी|घंटे? पहले)/.test(text)) facts.accidentDate = now;
 
-  const place = text.match(/\b(?:near|at) ([A-Z][\w-]*(?:[\s,]+(?:[A-Z][\w-]*|on|NH-?\d+)){0,5})/) ?? text.match(/([\u0900-\u097f]+) के पास/);
+  const place = text.match(/\b(?:near|at) ([A-Z][\w-]*(?:[\s,]+(?:[A-Z][\w-]*|on|NH-?\d+|crossing|road|chowk|highway|toll|bypass|bridge|junction|market)){0,5})/) ?? text.match(/([\u0900-\u097f]+) के पास/);
   if (place) facts.accidentPlace = place[1].replace(/[\s,]+on$/, "").trim();
   const district = text.match(/\b([A-Z][a-z]+) district\b/) ?? text.match(/ज़?जि?ला ([\u0900-\u097f]+)/);
   if (district) facts.district = district[1];

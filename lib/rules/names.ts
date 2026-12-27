@@ -1,4 +1,5 @@
 import type { CaseDocument, CaseFacts, DocType } from "@/lib/types";
+import { victimApplies } from "./applicant";
 
 /** partial: every word of the shorter name is in the longer one, as in Imran Ansari and Mohd Imran Ansari. */
 export type NameVerdict = "match" | "spelling" | "partial" | "mismatch";
@@ -26,9 +27,13 @@ const SIGNS: Record<string, string> = {
   "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "u", "ृ": "ri", "े": "e", "ै": "ai", "ो": "o", "ौ": "au",
 };
 
-/** Rough Devanagari to Latin, enough to compare names across scripts. */
+/** Bengali, Punjabi, Gujarati, Telugu and the other Indian scripts sit in Unicode in the same order as Devanagari. */
+const toDevanagari = (text: string) =>
+  text.replace(/[\u0980-\u0d7f]/g, (ch) => String.fromCharCode(0x0900 + (ch.charCodeAt(0) % 0x80)));
+
+/** Rough Indian script to Latin, enough to compare names across scripts. */
 export function toLatin(text: string): string {
-  const chars = [...text.normalize("NFC").replace(/\u093c/g, "")];
+  const chars = [...toDevanagari(text.normalize("NFC")).replace(/\u093c/g, "")];
   let out = "";
   chars.forEach((ch, i) => {
     const next = chars[i + 1];
@@ -92,7 +97,8 @@ const VICTIM_DOCS: DocType[] = [
 /** Every place a victim or claimant name was read. */
 export function namesSeen(facts: CaseFacts, documents: CaseDocument[]): NameSeen[] {
   const seen: NameSeen[] = [];
-  // An injured person who claims for themselves is both, so the passbook is checked against the same ID.
+  // An injured person applies in their own name, so the passbook must be theirs.
+  const payee = victimApplies(facts) ? "victim" : "claimant";
   const claimant = facts.relation === "self" ? "victim" : "claimant";
   if (facts.victimName) seen.push({ person: "victim", where: "family", name: facts.victimName });
   if (facts.claimantName) seen.push({ person: claimant, where: "family", name: facts.claimantName });
@@ -106,7 +112,7 @@ export function namesSeen(facts: CaseFacts, documents: CaseDocument[]): NameSeen
       seen.push({ person: "claimant", where: doc.type, name: fields.name, documentId: doc.id });
     }
     if (doc.type === "bank_passbook" && fields.accountHolder) {
-      seen.push({ person: claimant, where: doc.type, name: fields.accountHolder, documentId: doc.id });
+      seen.push({ person: payee, where: doc.type, name: fields.accountHolder, documentId: doc.id });
     }
   }
   return seen;

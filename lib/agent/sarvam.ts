@@ -162,19 +162,24 @@ export async function readImageTwice(prompt: string, dataUrl: string, signal?: A
   return [(await chat(rest, options(20_000))).content, undefined];
 }
 
-/** Up to 30 seconds of audio per request. */
+/**
+ * Up to 30 seconds of audio per request. The language is detected, because
+ * people often speak a different one than the page they are on.
+ */
 export async function transcribe(audio: Blob, language: Lang, signal?: AbortSignal): Promise<{ text: string; language: Lang }> {
   const form = new FormData();
-  const subtype = audio.type.split(";")[0].split("/")[1] || "webm";
-  form.append("file", new File([audio], `speech.${subtype}`, { type: audio.type.split(";")[0] || "audio/webm" }));
+  const type = audio.type.split(";")[0] || "audio/webm";
+  form.append("file", new File([audio], `speech.${type.split("/")[1] || "webm"}`, { type }));
   form.append("model", "saaras:v4");
   form.append("mode", "transcribe");
-  form.append("language_code", language);
+  form.append("language_code", "unknown");
   const res = await call("/speech-to-text", { method: "POST", body: form }, 30_000, signal);
-  const json = (await res.json()) as { transcript?: string; language_code?: string };
+  const heard = (await res.json()) as { transcript?: string; language_code?: string; language_probability?: number };
+  // Silence comes back as a stray "yes" in a language the model is not sure of.
+  const sure = (heard.language_probability ?? 1) >= 0.5;
   return {
-    text: json.transcript?.trim() ?? "",
-    language: json.language_code === "hi-IN" || json.language_code === "en-IN" ? json.language_code : language,
+    text: sure ? (heard.transcript?.trim() ?? "") : "",
+    language: heard.language_code === "hi-IN" || heard.language_code === "en-IN" ? heard.language_code : language,
   };
 }
 

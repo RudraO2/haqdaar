@@ -1,4 +1,5 @@
 import type { CaseFile, Clock, DocType, GeneratedDoc } from "@/lib/types";
+import { helperIsWriting, victimApplies } from "./applicant";
 import { joinNames, missingDocuments, requirements } from "./checklist";
 import { daysBetween, formatDate } from "./dates";
 import { findNameConflicts, usableDocuments } from "./names";
@@ -26,12 +27,29 @@ function field(c: CaseFile, key: string, ...types: DocType[]): string | undefine
   return undefined;
 }
 
+/** Offices print their names in capitals. In a letter that reads like shouting. */
+function calm(name: string | undefined): string | undefined {
+  if (!name || name !== name.toUpperCase() || !/[A-Z]{4}/.test(name)) return name;
+  return name.toLowerCase().replace(/(?<![\p{L}\p{M}])\p{L}/gu, (letter) => letter.toUpperCase());
+}
+
+/** Common words from papers and the family, for the Hindi drafts. */
+const HINDI_WORDS: Record<string, string> = {
+  male: "पुरुष", female: "महिला", wife: "पत्नी", husband: "पति", son: "पुत्र", daughter: "पुत्री", father: "पिता", mother: "माता",
+  brother: "भाई", sister: "बहन", parent: "माता या पिता", child: "संतान", sibling: "भाई या बहन", relative: "रिश्तेदार",
+};
+const inHindi = (lang: CaseFile["language"], word: string) => (lang === "hi-IN" ? (HINDI_WORDS[word.toLowerCase()] ?? word) : word);
+
+const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+
 function values(c: CaseFile) {
   const { facts, language: lang } = c;
   const victimDocs: DocType[] = ["victim_id", "fir", "post_mortem", "death_certificate", "injury_report", "discharge_summary"];
-  const own = facts.relation === "self";
+  const own = victimApplies(facts);
   const claimantDocs: DocType[] = own ? ["victim_id"] : ["claimant_id"];
-  const place = [facts.accidentPlace, facts.district, facts.state]
+  const placeOfDeath = field(c, "placeOfDeath", "death_certificate");
+  const bill = Number((field(c, "totalAmount", "hospital_bill") ?? "").replace(/[^\d.]/g, ""));
+  const place = [field(c, "accidentPlace", "fir") ?? facts.accidentPlace, facts.district, facts.state]
     .filter((part, i, all): part is string => Boolean(part) && !all.slice(0, i).some((p) => p?.includes(part as string)))
     .join(", ");
   return {
@@ -41,16 +59,16 @@ function values(c: CaseFile) {
     victim: field(c, "name", "victim_id") ?? field(c, "victimName", ...victimDocs) ?? facts.victimName ?? BLANK,
     victimParent: field(c, "parentOrSpouse", ...victimDocs) ?? BLANK,
     victimAddress: field(c, "address", ...victimDocs) ?? BLANK,
-    victimBirth: field(c, "dateOfBirth", "victim_id") ?? BLANK,
-    victimGender: field(c, "gender", ...victimDocs) ?? BLANK,
+    victimBirth: formatDate(field(c, "dateOfBirth", "victim_id"), lang) || BLANK,
+    victimGender: inHindi(lang, field(c, "gender", ...victimDocs) ?? BLANK),
     claimant: field(c, "name", ...claimantDocs) ?? facts.claimantName ?? BLANK,
     claimantParent: field(c, "parentOrSpouse", ...claimantDocs) ?? BLANK,
     claimantAddress: field(c, "address", ...claimantDocs) ?? BLANK,
     claimantAadhaar: field(c, "idNumber", ...claimantDocs)?.startsWith("XXXX")
       ? `${field(c, "idNumber", ...claimantDocs)} ${t(lang, "(write the full number by hand)", "(पूरा नंबर हाथ से लिखें)")}`
       : BLANK,
-    relation: own ? t(lang, "Self", "स्वयं") : (facts.relation ?? BLANK),
-    bank: field(c, "bankName", "bank_passbook") ?? BLANK,
+    relation: own ? t(lang, "Self", "स्वयं") : inHindi(lang, facts.relation ?? BLANK),
+    bank: calm(field(c, "bankName", "bank_passbook")) ?? BLANK,
     account: field(c, "accountNumber", "bank_passbook")
       ? `${field(c, "accountNumber", "bank_passbook")} ${t(lang, "(write the full number by hand)", "(पूरा नंबर हाथ से लिखें)")}`
       : BLANK,
@@ -59,14 +77,14 @@ function values(c: CaseFile) {
     accidentTime: field(c, "accidentTime", "fir") ?? BLANK,
     place: place || BLANK,
     district: facts.district ?? BLANK,
-    station: field(c, "policeStation", "fir") ?? BLANK,
+    station: calm(field(c, "policeStation", "fir")) ?? BLANK,
     fir: field(c, "firNumber", "fir") ?? facts.firNumber ?? BLANK,
     firDate: field(c, "firDate", "fir") ?? BLANK,
-    hospital: field(c, "hospital", "post_mortem", "injury_report", "discharge_summary", "hospital_bill", "death_certificate") ?? BLANK,
+    hospital: calm(field(c, "hospital", "post_mortem", "injury_report", "discharge_summary", "hospital_bill") ?? (/hospital|medical|clinic|अस्पताल|चिकित्सा/i.test(placeOfDeath ?? "") ? placeOfDeath : undefined)) ?? BLANK,
     injury: field(c, "injuries", "post_mortem", "injury_report", "discharge_summary") ?? BLANK,
     vehicle: field(c, "vehicleNumber", "fir") ?? BLANK,
     insurer: field(c, "insurer", "fir") ?? BLANK,
-    bill: field(c, "totalAmount", "hospital_bill"),
+    bill: bill ? rupees(bill) : BLANK,
     today: formatDate(c.now, lang),
   };
 }
@@ -92,7 +110,7 @@ function formI(c: CaseFile): Draft {
         `मैं, ${v.victim}, पुत्र / पुत्री / पति / पत्नी ${v.victimParent}, निवासी ${v.victimAddress}, ${v.accidentDate} को ${v.place} में हिट एंड रन दुर्घटना में गंभीर रूप से घायल हुआ/हुई, केंद्र सरकार की मोटर वाहन दुर्घटना निधि से मुआवज़े के लिए आवेदन करता/करती हूँ। ज़रूरी विवरण नीचे हैं।`,
       );
   const rows: [string, string, string][] = [
-    ["Name and father's name of the person injured / dead (husband's name for a married woman or widow)", "घायल / मृत व्यक्ति का नाम और पिता का नाम (विवाहित महिला या विधवा के लिए पति का नाम)", `${v.victim}, ${v.victimParent}`],
+    ["Name and father's name of the person injured / dead (husband's name for a married woman or widow)", "घायल / मृत व्यक्ति का नाम और पिता का नाम (विवाहित महिला या विधवा के लिए पति का नाम)", t(lang, `${v.victim}. Father / husband: ${v.victimParent}`, `${v.victim}। पिता / पति: ${v.victimParent}`)],
     ["Address of the person injured / dead", "घायल / मृत व्यक्ति का पता", v.victimAddress],
     ["Date of birth of the person injured / dead", "घायल / मृत व्यक्ति की जन्म तिथि", v.victimBirth],
     ["Gender of the person injured / dead", "घायल / मृत व्यक्ति का लिंग", v.victimGender],
@@ -126,6 +144,8 @@ function formI(c: CaseFile): Draft {
       `${t(lang, "Date", "तारीख")}: ${BLANK}`,
       `${t(lang, "Place", "स्थान")}: ${BLANK}`,
       `${t(lang, "Signature of the claimant", "दावेदार के हस्ताक्षर")}: ${BLANK}`,
+      "",
+      t(lang, "Strike out whichever is not applicable.", "जो लागू न हो उसे काट दें।"),
       ...(lang === "hi-IN" ? ["", "यह फॉर्म I का हिंदी रूप है। कार्यालय अंग्रेज़ी या राज्य की भाषा का फॉर्म माँग सकता है।"] : []),
     ].join("\n"),
   };
@@ -134,6 +154,10 @@ function formI(c: CaseFile): Draft {
 function formIV(c: CaseFile): Draft {
   const v = values(c);
   const { lang } = v;
+  const signer = v.own ? v.victim : v.claimant;
+  const role = v.own
+    ? t(lang, "the person injured", "घायल व्यक्ति")
+    : t(lang, `as legal representative of the ${v.death ? "deceased" : "injured"} ${v.victim}`, `${v.victim} (${v.death ? "मृतक" : "घायल"}) का/की कानूनी प्रतिनिधि`);
   return {
     id: "form_iv",
     kind: "undertaking",
@@ -146,11 +170,11 @@ function formIV(c: CaseFile): Draft {
       "",
       t(
         lang,
-        `I, ${v.claimant}, as legal representative of the deceased / injured ${v.victim}, hereby give undertaking that I shall refund the amount of compensation that may be awarded to me under section 161 of the Act, to the Hit and Run Compensation Fund of the Motor Vehicle Accident Fund, in case I am awarded any other compensation or amount in lieu of or by way of satisfaction of a claim for compensation in respect of death or grievous hurt to ${v.victim} under any other provisions of the Motor Vehicles Act, 1988 or any other law for the time being in force or otherwise.`,
-        `मैं, ${v.claimant}, मृतक / घायल ${v.victim} का/की कानूनी प्रतिनिधि, यह वचन देता/देती हूँ कि यदि ${v.victim} की मृत्यु या गंभीर चोट के लिए मुझे मोटर वाहन अधिनियम, 1988 या किसी अन्य कानून के तहत कोई और मुआवज़ा मिलता है, तो मैं अधिनियम की धारा 161 के तहत मिली राशि मोटर वाहन दुर्घटना निधि के हिट एंड रन मुआवज़ा कोष में लौटा दूँगा/दूँगी।`,
+        `I, ${signer}, ${role}, hereby give undertaking that I shall refund the amount of compensation that may be awarded to me under section 161 of the Act, to the Hit and Run Compensation Fund of the Motor Vehicle Accident Fund, in case I am awarded any other compensation or amount in lieu of or by way of satisfaction of a claim for compensation in respect of death or grievous hurt to ${v.victim} under any other provisions of the Motor Vehicles Act, 1988 or any other law for the time being in force or otherwise.`,
+        `मैं, ${signer}, ${role}, यह वचन देता/देती हूँ कि यदि ${v.victim} की मृत्यु या गंभीर चोट के लिए मुझे मोटर वाहन अधिनियम, 1988 या किसी अन्य कानून के तहत कोई और मुआवज़ा मिलता है, तो मैं अधिनियम की धारा 161 के तहत मिली राशि मोटर वाहन दुर्घटना निधि के हिट एंड रन मुआवज़ा कोष में लौटा दूँगा/दूँगी।`,
       ),
       "",
-      `${t(lang, "Signature of the legal representative", "कानूनी प्रतिनिधि के हस्ताक्षर")}: ${BLANK}`,
+      `${v.own ? t(lang, "Signature of the injured person", "घायल व्यक्ति के हस्ताक्षर") : t(lang, "Signature of the legal representative", "कानूनी प्रतिनिधि के हस्ताक्षर")}: ${BLANK}`,
       `${t(lang, "Date", "तारीख")}: ${BLANK}`,
     ].join("\n"),
   };
@@ -181,7 +205,7 @@ function petition(c: CaseFile): Draft {
       ),
       t(lang, `2. The accident is recorded as FIR ${v.fir} at ${v.station}.`, `2. दुर्घटना ${v.station} में एफआईआर ${v.fir} के रूप में दर्ज है।`),
       t(lang, `3. Injuries: ${v.injury}. Treated at ${v.hospital}.`, `3. चोटें: ${v.injury}। इलाज: ${v.hospital}।`),
-      `4. ${t(lang, "Treatment cost shown on the bill", "बिल में दिखा इलाज का खर्च")}: ${v.bill ?? BLANK}`,
+      `4. ${t(lang, "Treatment cost shown on the bill", "बिल में दिखा इलाज का खर्च")}: ${v.bill}`,
       `5. ${t(lang, "Work and monthly income before the accident", "दुर्घटना से पहले का काम और मासिक आमदनी")}: ${BLANK}`,
       `6. ${t(lang, "Amount claimed (decide with a lawyer)", "माँगी गई राशि (वकील के साथ तय करें)")}: ${BLANK}`,
       "",
@@ -204,7 +228,8 @@ function coverLetter(c: CaseFile): Draft {
   const hit = c.route === "hit_and_run";
   const missing = missingDocuments(c.route, c.facts, c.documents);
   const amount = c.facts.severity ? rupees(HIT_AND_RUN_AMOUNT[c.facts.severity]) : BLANK;
-  const attached = requirements(c.route, c.facts).map((r) => attachLine(c, r.type));
+  // The insurer is only asked for the policy details, so it gets the FIR and nothing private.
+  const attached = hit ? requirements(c.route, c.facts).map((r) => attachLine(c, r.type)) : [attachLine(c, "fir")];
   return {
     id: "cover_letter",
     kind: "cover_letter",
@@ -214,7 +239,7 @@ function coverLetter(c: CaseFile): Draft {
     body: [
       `${t(lang, "To", "सेवा में")},`,
       hit
-        ? t(lang, `The Claims Enquiry Officer (SDO / Tehsildar)\nSub-division of ${v.place}`, `दावा जाँच अधिकारी (एसडीओ / तहसीलदार)\nउपखंड: ${v.place}`)
+        ? t(lang, `The Claims Enquiry Officer (SDO / Tehsildar)\nFor the place of the accident: ${v.place}`, `दावा जाँच अधिकारी (एसडीओ / तहसीलदार)\nदुर्घटना की जगह: ${v.place}`)
         : t(lang, `The Claims Manager\n${v.insurer}`, `दावा प्रबंधक\n${v.insurer}`),
       "",
       `${t(lang, "Date", "तारीख")}: ${v.today}`,
@@ -240,8 +265,8 @@ function coverLetter(c: CaseFile): Draft {
       "",
       `${t(lang, "Papers attached", "संलग्न कागज़")}:`,
       ...attached,
-      ...(missing.length
-        ? ["", t(lang, `To follow: ${missing.map((m) => docName(m, lang)).join(", ")}. It has been asked for.`, `बाद में देंगे: ${missing.map((m) => docName(m, lang)).join(", ")}। इसके लिए अनुरोध किया जा रहा है।`)]
+      ...(hit && missing.length
+        ? ["", t(lang, `To follow: ${missing.map((m) => docName(m, lang)).join(", ")}. I do not have it yet and will submit it when I receive it.`, `बाद में देंगे: ${missing.map((m) => docName(m, lang)).join(", ")}। यह अभी मेरे पास नहीं है, मिलते ही जमा करूँगा/करूँगी।`)]
         : []),
       "",
       `${v.own ? v.victim : v.claimant}`,
@@ -260,6 +285,9 @@ function checklist(c: CaseFile): Draft {
     title: t(lang, "Checklist to carry", "साथ ले जाने की सूची"),
     body: [
       t(lang, "Carry originals and two photocopies of each paper.", "हर कागज़ की मूल प्रति और दो फोटोकॉपी ले जाएँ।"),
+      ...(helperIsWriting(c.facts)
+        ? [t(lang, `${values(c).victim} signs the forms. If they are a child or cannot sign, ask the office who may sign for them.`, `फॉर्म पर ${values(c).victim} के हस्ताक्षर होंगे। अगर वे बच्चे हैं या साइन नहीं कर सकते, तो कार्यालय से पूछें कि उनकी जगह कौन साइन कर सकता है।`)]
+        : []),
       "",
       ...(hit
         ? [t(lang, "[ ] Form I, signed", "[ ] फॉर्म I, हस्ताक्षर के साथ"), t(lang, "[ ] Form IV, signed", "[ ] फॉर्म IV, हस्ताक्षर के साथ")]
@@ -287,7 +315,12 @@ export function requestLetter(c: CaseFile, type: DocType): Draft {
   const fromPolice = type === "fir" || (type === "post_mortem" && v.hospital === BLANK);
   const to = fromPolice
     ? t(lang, `The Station House Officer\n${v.station}`, `थाना प्रभारी\n${v.station}`)
-    : t(lang, `The Medical Superintendent\n${v.hospital}`, `चिकित्सा अधीक्षक\n${v.hospital}`);
+    : t(lang, `The Medical Superintendent\n${v.hospital}`, `चिकित्सा अधीक्षक\n${v.hospital}`) +
+      (type === "post_mortem" ? t(lang, `\n\nCopy to: Station House Officer, ${v.station}`, `\n\nप्रतिलिपि: थाना प्रभारी, ${v.station}`) : "");
+  const what = v.death
+    ? t(lang, "died after a road accident", "की मृत्यु सड़क दुर्घटना के बाद हुई")
+    : t(lang, "was injured in a road accident", "सड़क दुर्घटना में घायल हुए/हुईं");
+  const who = v.own ? t(lang, "I am the injured person.", "मैं ही घायल व्यक्ति हूँ।") : t(lang, `I am the claimant (relation: ${v.relation}).`, `मैं दावेदार हूँ (रिश्ता: ${v.relation})।`);
   const name = docName(type, lang);
   return {
     id: `request_${type}`,
@@ -304,8 +337,8 @@ export function requestLetter(c: CaseFile, type: DocType): Draft {
       "",
       t(
         lang,
-        `${v.victim} was hurt in a road accident on ${v.accidentDate} at ${v.place}. The case is recorded as FIR ${v.fir} at ${v.station}. I am the claimant (relation: ${v.relation}).\n\nI need a certified copy of the ${name} to complete a compensation claim under the Motor Vehicles Act, 1988. Please issue the copy, or tell me in writing which office holds it.`,
-        `${v.accidentDate} को ${v.place} में हुई सड़क दुर्घटना में ${v.victim} प्रभावित हुए/हुईं। मामला ${v.station} में एफआईआर ${v.fir} के रूप में दर्ज है। मैं दावेदार हूँ (रिश्ता: ${v.relation})।\n\nमोटर वाहन अधिनियम, 1988 के तहत मुआवज़े का दावा पूरा करने के लिए मुझे ${name} की प्रमाणित कॉपी चाहिए। कृपया कॉपी जारी करें, या लिखकर बताएँ कि यह किस कार्यालय के पास है।`,
+        `${v.victim} ${what} of ${v.accidentDate} at ${v.place}. The case is recorded as FIR ${v.fir} at ${v.station}. ${who}\n\nI need a certified copy of the ${name} to complete a compensation claim under the Motor Vehicles Act, 1988. Please issue the copy, or tell me in writing which office holds it.`,
+        `${v.victim} ${what}। दुर्घटना की तारीख ${v.accidentDate}, जगह ${v.place}। मामला ${v.station} में एफआईआर ${v.fir} के रूप में दर्ज है। ${who}\n\nमोटर वाहन अधिनियम, 1988 के तहत मुआवज़े का दावा पूरा करने के लिए मुझे ${name} की प्रमाणित कॉपी चाहिए। कृपया कॉपी जारी करें, या लिखकर बताएँ कि यह किस कार्यालय के पास है।`,
       ),
       "",
       v.own ? v.victim : v.claimant,
@@ -343,7 +376,7 @@ export function samePersonDeclaration(c: CaseFile): Draft | undefined {
     body: [
       t(lang, "DECLARATION OF ONE AND THE SAME PERSON", "एक ही व्यक्ति होने का घोषणा पत्र"),
       "",
-      t(lang, `I, ${v.claimant}, residing at ${v.claimantAddress}, solemnly declare:`, `मैं, ${v.claimant}, निवासी ${v.claimantAddress}, सत्यनिष्ठा से घोषणा करता/करती हूँ:`),
+      t(lang, `I, ${v.own ? v.victim : v.claimant}, residing at ${v.claimantAddress}, solemnly declare:`, `मैं, ${v.own ? v.victim : v.claimant}, निवासी ${v.claimantAddress}, सत्यनिष्ठा से घोषणा करता/करती हूँ:`),
       "",
       ...people.map((line, i) => `${i + 1}. ${line}`),
       `${people.length + 1}. ${t(lang, "I make this declaration to support a road accident compensation claim.", "यह घोषणा सड़क दुर्घटना मुआवज़े के दावे के लिए है।")}`,
@@ -416,17 +449,17 @@ export function escalationLetter(c: CaseFile, clock: Clock, step: EscalationStep
   const ask: Record<string, string> = {
     enquiry: t(
       lang,
-      `The enquiry report was due within one month of the application (paragraph 21 of the scheme), by ${due}. It is ${late} day(s) late. Please direct the Claims Enquiry Officer to send the report and tell me the date it is sent.`,
+      `The enquiry report was due within one month of the application (paragraph 21 of the scheme), by ${due}. It is ${days(late)} late. Please direct the Claims Enquiry Officer to send the report and tell me the date it is sent.`,
       `योजना के पैरा 21 के अनुसार जाँच रिपोर्ट आवेदन के एक महीने के अंदर, यानी ${due} तक आनी थी। इसमें ${late} दिन की देरी हो चुकी है। कृपया दावा जाँच अधिकारी को रिपोर्ट भेजने का निर्देश दें और भेजने की तारीख मुझे बताएँ।`,
     ),
     sanction: t(
       lang,
-      `The sanction order was due, as far as possible, within 15 days of the enquiry report (paragraph 22(1) of the scheme), by ${due}. It is ${late} day(s) late. Please issue the order in Form III, or give me the reason for the delay in writing.`,
+      `The sanction order was due, as far as possible, within 15 days of the enquiry report (paragraph 22(1) of the scheme), by ${due}. It is ${days(late)} late. Please issue the order in Form III, or give me the reason for the delay in writing.`,
       `योजना के पैरा 22(1) के अनुसार जाँच रिपोर्ट मिलने के 15 दिन के अंदर, जहाँ तक संभव हो, यानी ${due} तक मंज़ूरी का आदेश आना था। इसमें ${late} दिन की देरी हो चुकी है। कृपया फॉर्म III में आदेश जारी करें, या देरी का कारण लिखकर दें।`,
     ),
     payment: t(
       lang,
-      `Payment was due within 15 days of the sanction order (paragraph 23(4) of the scheme), by ${due}. It is ${late} day(s) late. The time can be extended by up to 30 days only with recorded reasons. Please pay the amount, or send me the recorded reasons.`,
+      `Payment was due within 15 days of the sanction order (paragraph 23(4) of the scheme), by ${due}. It is ${days(late)} late. The time can be extended by up to 30 days only with recorded reasons. Please pay the amount, or send me the recorded reasons.`,
       `योजना के पैरा 23(4) के अनुसार मंज़ूरी के आदेश के 15 दिन के अंदर, यानी ${due} तक भुगतान होना था। इसमें ${late} दिन की देरी हो चुकी है। कारण दर्ज करके ही यह समय 30 दिन तक बढ़ सकता है। कृपया भुगतान करें, या दर्ज किए गए कारण भेजें।`,
     ),
     tribunal_follow_up: t(
@@ -437,7 +470,7 @@ export function escalationLetter(c: CaseFile, clock: Clock, step: EscalationStep
   };
   const secondAsk = t(
     lang,
-    `I have already written to the Claims Settlement Commissioner. This step was due by ${due} and is ${late} day(s) late. Paragraph 13A of the scheme lets the State Road Safety Council review the figures on pending claims and issue directions to district authorities. Please direct the district to finish this step and tell me the date.`,
+    `I have already written to the Claims Settlement Commissioner. This step was due by ${due} and is ${days(late)} late. Paragraph 13A of the scheme lets the State Road Safety Council review the figures on pending claims and issue directions to district authorities. Please direct the district to finish this step and tell me the date.`,
     `मैं दावा निपटान आयुक्त को पहले ही लिख चुका/चुकी हूँ। यह चरण ${due} तक पूरा होना था और इसमें ${late} दिन की देरी है। योजना का पैरा 13A राज्य सड़क सुरक्षा परिषद को बाकी दावों के आँकड़ों की समीक्षा करने और ज़िला अधिकारियों को निर्देश देने का अधिकार देता है। कृपया ज़िले को यह चरण पूरा करने का निर्देश दें और तारीख बताएँ।`,
   );
   const title = tribunal
@@ -463,8 +496,8 @@ export function escalationLetter(c: CaseFile, clock: Clock, step: EscalationStep
       "",
       t(
         lang,
-        `I submitted a compensation claim for ${v.victim} on ${filed}. The accident happened on ${v.accidentDate} at ${v.place}.`,
-        `मैंने ${filed} को ${v.victim} के लिए मुआवज़े का दावा जमा किया। दुर्घटना ${v.accidentDate} को ${v.place} में हुई थी।`,
+        `I submitted ${v.own ? "my compensation claim" : `a compensation claim for ${v.victim}`} on ${filed}. The accident happened on ${v.accidentDate} at ${v.place}.`,
+        `मैंने ${filed} को ${v.own ? "अपने" : `${v.victim} के लिए`} मुआवज़े का दावा जमा किया। दुर्घटना ${v.accidentDate} को ${v.place} में हुई थी।`,
       ),
       "",
       second ? secondAsk : (ask[clock.id] ?? ""),

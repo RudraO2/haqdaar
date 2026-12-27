@@ -1,3 +1,4 @@
+import { victimApplies } from "@/lib/rules/applicant";
 import { missingDocuments } from "@/lib/rules/checklist";
 import { nextEscalation } from "@/lib/rules/drafts";
 import { findNameConflicts, usableDocuments } from "@/lib/rules/names";
@@ -23,7 +24,7 @@ export function readyToDraft(s: Session): boolean {
     Boolean(facts.severity) &&
     have("fir") &&
     have("victim_id") &&
-    (facts.relation === "self" || have("claimant_id")) &&
+    (victimApplies(facts) || have("claimant_id")) &&
     have("bank_passbook")
   );
 }

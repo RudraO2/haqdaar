@@ -148,7 +148,7 @@ function runRoute(s: Session): ToolResult {
   if (!c.submittedAt) {
     c.clocks = familyClocks(c.route, c.facts, c.now, c.language);
   }
-  const { reason, cashless, needs, timeNote } = decision;
+  const { reason, cashless, needs, timeNote, applicant } = decision;
   if (decision.route === "unknown") {
     return { ok: true, detail: t(c.language, "One more fact is needed", "एक और जानकारी चाहिए"), data: { route: "unknown", reason, ask_family: needs, cashless } };
   }
@@ -158,7 +158,7 @@ function runRoute(s: Session): ToolResult {
       decision.route === "hit_and_run"
         ? t(c.language, "Hit-and-run scheme, through the SDO or Tehsildar", "हिट एंड रन योजना, एसडीओ या तहसीलदार के ज़रिए")
         : t(c.language, "Motor Accident Claims Tribunal", "मोटर दुर्घटना दावा अधिकरण"),
-    data: { route: decision.route, reason, cashless, time_limit: timeNote, ask_family: needs },
+    data: { route: decision.route, reason, who_applies: applicant, cashless, time_limit: timeNote, ask_family: needs },
   };
 }
 
@@ -281,7 +281,7 @@ function runCompleteness(s: Session): ToolResult {
     data: {
       papers_needed: need.length,
       papers_in: need.length - missing.length,
-      missing: missing.map((m) => ({ document_type: m, name: docName(m, lang), how_to_get: howToGet(m, lang) })),
+      missing: missing.map((m) => ({ document_type: m, name: docName(m, lang), how_to_get: howToGet(m, lang, c.facts) })),
       missing_facts: missingFacts(c.facts, lang).map((f) => f.label),
     },
   };
@@ -488,7 +488,7 @@ const text = (description: string) => ({ type: "string", description });
 export const TOOLS: Record<string, Tool> = {
   record_facts: {
     description:
-      "Save facts the family stated or a paper proves. Pass only what was actually said. Copy names in the script the family used. vehicleKnown is true only when the vehicle or its number has been identified. It is false when the vehicle fled and nobody noted it.",
+      "Save facts the family stated or a paper proves. Pass only what was actually said. Write names and places in English letters or Devanagari, whichever the family used. If they used any other script, write them in English letters. vehicleKnown is true only when the vehicle or its number has been identified. It is false when the vehicle fled and nobody noted it.",
     parameters: object({
       victimName: text("Person who was hurt or died"),
       claimantName: text("Person who is claiming, usually the one writing"),
@@ -550,7 +550,7 @@ export const TOOLS: Record<string, Tool> = {
     run: runMoney,
   },
   draft_forms: {
-    description: "Fill the claim forms, cover letter and checklist from the case file. Call it when the FIR, both IDs and the passbook are in, even if another paper is still missing. Call it again when a new paper arrives after drafting.",
+    description: "Fill the claim forms, cover letter and checklist from the case file. Call it when the FIR, the needed IDs and the passbook are in, even if another paper is still missing. Call it again when a new paper arrives after drafting.",
     parameters: NONE,
     label: (l) => t(l, "Filling in the claim forms", "दावे के फॉर्म भर रहा हूँ"),
     run: runForms,

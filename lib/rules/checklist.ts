@@ -1,6 +1,7 @@
 import type { CaseDocument, CaseFacts, DocType, Issue, Lang, Route } from "@/lib/types";
+import { helperIsWriting, victimApplies } from "./applicant";
 import { formatDate, parseDate } from "./dates";
-import { findNameConflicts, papersOfSomeoneElse, usableDocuments } from "./names";
+import { compareNames, findNameConflicts, papersOfSomeoneElse, usableDocuments } from "./names";
 import { docName, t } from "./text";
 
 export interface Requirement {
@@ -13,7 +14,7 @@ export interface Requirement {
 /** Papers named in the 2026 Form I, or needed for a tribunal petition. */
 export function requirements(route: Route, facts: CaseFacts): Requirement[] {
   if (route === "unknown" || !facts.severity) return [];
-  const own = facts.relation === "self";
+  const own = victimApplies(facts);
   const list: Requirement[] = [{ type: "fir", required: true }];
   if (facts.severity === "death") {
     list.push({ type: "post_mortem", required: true }, { type: "death_certificate", required: true });
@@ -36,7 +37,14 @@ export function missingDocuments(route: Route, facts: CaseFacts, documents: Case
 }
 
 /** How a family gets each paper, in plain words. */
-export function howToGet(type: DocType, lang: Lang): string {
+export function howToGet(type: DocType, lang: Lang, facts: CaseFacts = {}): string {
+  if (type === "bank_passbook" && helperIsWriting(facts)) {
+    return t(
+      lang,
+      "Photograph the first page of the injured person's own passbook. The claim is in their name and the money goes to their account.",
+      "घायल व्यक्ति की अपनी पासबुक के पहले पन्ने की फोटो लें। दावा उन्हीं के नाम से होता है और पैसा उन्हीं के खाते में आता है।",
+    );
+  }
   const text: Record<DocType, [string, string]> = {
     fir: ["Ask the police station that recorded the accident for a copy of the FIR. The copy is free for the victim and for the person who reported it.", "जिस थाने में दुर्घटना दर्ज हुई, वहाँ से एफआईआर की कॉपी माँगें। पीड़ित और रिपोर्ट लिखवाने वाले के लिए यह कॉपी मुफ़्त है।"],
     post_mortem: ["Ask the investigating officer or the hospital that did the post-mortem for a copy. I can write the request letter.", "जाँच अधिकारी या पोस्टमार्टम करने वाले अस्पताल से कॉपी माँगें। मैं इसके लिए पत्र लिख सकता हूँ।"],
@@ -71,7 +79,7 @@ export function completenessIssues(route: Route, facts: CaseFacts, documents: Ca
     id: `missing:${type}`,
     severity: "blocker",
     title: t(lang, `${docName(type, lang)} is missing`, `अभी बाकी: ${docName(type, lang)}`),
-    fix: howToGet(type, lang),
+    fix: howToGet(type, lang, facts),
   }));
   const details: Issue[] = missingFacts(facts, lang).map(({ key, label }) => ({
     id: `fact:${key}`,
@@ -91,6 +99,16 @@ export function joinNames(types: DocType[], lang: Lang): string {
 export function nameIssues(facts: CaseFacts, documents: CaseDocument[], lang: Lang): Issue[] {
   const wrongPaper: Issue[] = papersOfSomeoneElse(facts, documents).map((seen) => {
     const paper = docName(seen.where as DocType, lang);
+    const helpersOwn =
+      seen.where === "bank_passbook" && helperIsWriting(facts) && facts.claimantName !== undefined && compareNames(seen.name, facts.claimantName) !== "mismatch";
+    if (helpersOwn) {
+      return {
+        id: `name:other:${seen.where}`,
+        severity: "blocker",
+        title: t(lang, `This is your passbook. The claim needs ${facts.victimName}'s`, `यह आपकी पासबुक है। दावे के लिए ${facts.victimName} की पासबुक चाहिए`),
+        fix: howToGet("bank_passbook", lang, facts),
+      };
+    }
     const said = seen.person === "victim" ? facts.victimName : facts.claimantName;
     return {
       id: `name:other:${seen.where}`,

@@ -76,6 +76,13 @@ describe("checklist", () => {
     assert.deepEqual(missingDocuments("hit_and_run", death, []), ["fir", "post_mortem", "death_certificate", "victim_id", "claimant_id", "bank_passbook"]);
     assert.deepEqual(missingDocuments("hit_and_run", death, [doc("fir"), doc("post_mortem"), doc("death_certificate"), doc("victim_id"), doc("claimant_id"), doc("bank_passbook")]), []);
   });
+  test("a relative helping an injured person is not asked for their own ID or passbook", () => {
+    const facts: CaseFacts = { severity: "grievous", vehicleKnown: false, relation: "brother", victimName: "Vikas Yadav", claimantName: "Ajay Yadav" };
+    assert.deepEqual(missingDocuments("hit_and_run", facts, []), ["fir", "injury_report", "victim_id", "bank_passbook"]);
+    const [issue] = nameIssues(facts, [doc("victim_id", { name: "Vikas Yadav" }), doc("bank_passbook", { accountHolder: "Ajay Yadav" })], "en-IN");
+    assert.equal(issue.severity, "blocker");
+    assert.match(formDrafts({ ...emptyCase("en-IN"), route: "hit_and_run", facts, documents: [doc("fir")] })[0].body, /^FORM I[\s\S]*I, Vikas Yadav/);
+  });
   test("an injured person who claims alone needs one ID", () => {
     assert.ok(!missingDocuments("mact", { severity: "grievous", relation: "self" }, []).includes("claimant_id"));
   });
@@ -92,6 +99,8 @@ describe("names", () => {
     ["रमेश कुमार मीणा", "Ramesh Kumar Meena", "spelling"],
     ["Meena Ramesh Kumar", "Ramesh Kumar Meena", "match"],
     ["Ramesh Kumar", "Suresh Kumar", "mismatch"],
+    ["રમેશ કુમાર", "Ramesh Kumar", "match"],
+    ["সুনীতা দেবী", "Suresh Kumar", "mismatch"],
   ];
   for (const [a, b, verdict] of cases) test(`${a} / ${b}: ${verdict}`, () => assert.equal(compareNames(a, b), verdict));
 
@@ -153,7 +162,7 @@ describe("letters", () => {
     assert.equal(first.level, 1);
     const letter = escalationLetter(file, file.clocks[0], first);
     assert.match(letter.body, /Claims Settlement Commissioner/);
-    assert.match(letter.body, /9 day\(s\) late/);
+    assert.match(letter.body, /9 days late/);
 
     const sent: CaseFile = { ...file, drafts: [{ ...letter, approved: true }] };
     assert.equal(nextEscalation(sent, sent.clocks[0]), undefined);
@@ -172,6 +181,12 @@ describe("letters", () => {
     assert.match(formI.body, /____/);
     assert.match(formI.body, /XXXX XXXX 2608/);
     assert.match(formIV.body, /section 163/);
+  });
+  test("the insurer gets the FIR only, never the ID or passbook", () => {
+    const known: CaseFile = { ...file, route: "mact", facts: { ...file.facts, vehicleKnown: true } };
+    const letter = formDrafts(known).find((d) => d.id === "cover_letter")!;
+    assert.match(letter.body, /insured with you/);
+    assert.doesNotMatch(letter.body, /passbook|ID of/i);
   });
   test("a number the readers disagreed on stays blank on the form", () => {
     const unsure: CaseFile = {

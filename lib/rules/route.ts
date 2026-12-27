@@ -1,4 +1,5 @@
 import type { CaseFacts, Lang, Route } from "@/lib/types";
+import { helperIsWriting } from "./applicant";
 import { addDays, addMonths, daysBetween, formatDate } from "./dates";
 import { RAHAT, TRIBUNAL_LIMIT } from "./scheme";
 import { rupees, t } from "./text";
@@ -9,6 +10,8 @@ export interface RouteDecision {
   route: Route;
   reason: string;
   cashless: { status: CashlessStatus; advice: string; lastDay?: string };
+  /** Set when a relative is helping an injured person, who must apply in their own name. */
+  applicant?: string;
   /** What must be asked before the route is safe to rely on. */
   needs: (keyof CaseFacts)[];
   /** Tribunal route only. */
@@ -67,7 +70,14 @@ export function decideRoute(facts: CaseFacts, now: string, lang: Lang): RouteDec
   if (!facts.severity) needs.push("severity");
   if (!facts.accidentDate) needs.push("accidentDate");
 
-  const base = { cashless: cashless(facts, now, lang), needs };
+  const applicant = helperIsWriting(facts)
+    ? t(
+        lang,
+        "The injured person applies in their own name, with their own ID and bank account. You can help with everything else.",
+        "दावा घायल व्यक्ति के अपने नाम से होता है, उन्हीं के पहचान पत्र और बैंक खाते के साथ। बाकी सब में आप मदद कर सकते हैं।",
+      )
+    : undefined;
+  const base = { cashless: cashless(facts, now, lang), applicant, needs };
 
   if (facts.vehicleKnown === undefined) {
     return {

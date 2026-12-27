@@ -96,6 +96,16 @@ describe("without any model", () => {
     assert.match(step.file.drafts.findLast((d) => d.kind === "escalation")!.body, /State Road Safety Council/);
   });
 
+  test("the injury sample reaches the tribunal petition, with one ID because he claims for himself", async () => {
+    const sample = manifest.cases.find((c) => c.id === "injury-known-vehicle")!;
+    let step = await send(newCase(), { type: "message", text: sample.opening });
+    assert.equal(step.file.route, "mact");
+    assert.equal(step.file.facts.relation, "self");
+    for (const doc of sample.documents) step = await send(step.file, await photo(doc));
+    assert.deepEqual(step.file.drafts.map((d) => d.id).sort(), ["checklist", "cover_letter", "petition", "request_injury_report", "same_person"]);
+    assert.equal(step.file.clocks.find((c) => c.id === "file_petition")?.dueAt, "2027-06-12");
+  });
+
   test("the Hindi opening is understood and answered in Hindi", async () => {
     const sample = manifest.cases.find((c) => c.id === "just-now-hindi")!;
     const step = await send(newCase({ language: "hi-IN" }), { type: "message", text: sample.opening });

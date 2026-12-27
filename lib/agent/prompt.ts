@@ -17,7 +17,8 @@ Usual order. Change it when a result tells you to:
 - A paper names someone else or gives another date: say so and ask, do not build on it.
 - The FIR names a vehicle but the family said it fled: record_facts with vehicleKnown true, then decide_route again. The whole plan changes.
 - Papers come in one at a time. While the FIR, IDs or passbook are still missing, only ask for the next papers.
-- FIR, both IDs and passbook are in: draft_forms, even if another paper is missing. Then call request_missing_document for the missing police or hospital paper.
+- check_completeness knows which IDs and whose passbook are needed. After an injury the injured person applies in their own name, even if a relative is writing to you.
+- FIR, the needed IDs and passbook are in: draft_forms, even if another paper is missing. Then call request_missing_document for the missing police or hospital paper.
 - The family says they cannot get a paper: request_missing_document for it.
 - compare_names finds a conflict: draft_name_declaration once the forms are drafted.
 - The family says the claim was handed in: start_clocks.

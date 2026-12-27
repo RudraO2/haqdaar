@@ -1,5 +1,5 @@
 import { limited, MAX_AUDIO_BODY, readBody, tooLarge } from "@/lib/agent/limits";
-import { transcribe } from "@/lib/agent/sarvam";
+import { SarvamError, transcribe } from "@/lib/agent/sarvam";
 import type { Lang } from "@/lib/types";
 
 export const maxDuration = 45;
@@ -23,7 +23,10 @@ export async function POST(request: Request) {
 
   try {
     return Response.json(await transcribe(file, language, request.signal));
-  } catch {
+  } catch (error) {
+    if (error instanceof SarvamError && error.status === 400) {
+      return Response.json({ error: "This recording could not be used. Keep each recording under 30 seconds." }, { status: 400 });
+    }
     return Response.json({ error: "Speech could not be understood just now. Please type instead." }, { status: 502 });
   }
 }
