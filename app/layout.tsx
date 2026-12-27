@@ -8,7 +8,7 @@ import { Preferences } from "@/components/shared";
 export const metadata: Metadata = {
   title: "Haqdaar · Road accident compensation",
   description:
-    "Talk or type in Hindi or English to prepare a road accident claim, check documents and track deadlines in India.",
+    "Talk or type in your own language to prepare a road accident claim, check documents and track deadlines in India.",
   icons: { apple: "/icon-192.png", icon: "/mark.svg" },
 };
 export const viewport: Viewport = { themeColor: "#fffcf5" };

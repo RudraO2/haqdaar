@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { CaseDocument, DocType } from "@/lib/types";
+import type { CaseDocument, DocType, Lang } from "@/lib/types";
 import { formatDate, latinDigits, parseDate } from "@/lib/rules/dates";
 import { maskAadhaar, maskAccount } from "@/lib/rules/mask";
 import { compareNames, nameWords } from "@/lib/rules/names";
@@ -175,7 +175,7 @@ export function cleanField(type: DocType, key: string, value: string): string | 
 }
 
 /** One line that shows the family what was understood. */
-export function summarise(doc: CaseDocument, lang: "en-IN" | "hi-IN"): string {
+export function summarise(doc: CaseDocument, lang: Lang): string {
   const f = doc.fields;
   const parts: Record<DocType, (string | undefined)[]> = {
     fir: [f.firNumber && `FIR ${f.firNumber}`, f.policeStation, formatDate(f.accidentDate, lang), f.vehicleNumber],

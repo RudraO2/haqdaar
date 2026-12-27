@@ -1,8 +1,19 @@
 import type { DocType, Lang } from "@/lib/types";
 
+/**
+ * Rule texts are written in English and Hindi. The browser plugs in the
+ * translated labels for other languages (lib/client/i18n.ts). The server does
+ * not, so there every other language reads as English.
+ */
+let localise: (lang: Lang, english: string) => string = (_, english) => english;
+export function setLocaliser(fn: typeof localise): void {
+  localise = fn;
+}
+
 /** Pick the wording for the family's language. */
 export function t(lang: Lang, en: string, hi: string): string {
-  return lang === "hi-IN" ? hi : en;
+  if (lang === "hi-IN") return hi;
+  return lang === "en-IN" ? en : localise(lang, en);
 }
 
 const DOC_NAMES: Record<DocType, [en: string, hi: string]> = {

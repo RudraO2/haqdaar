@@ -31,7 +31,8 @@ export interface Session {
   emit: (event: AgentEvent) => void;
 }
 
-export function startSession(request: AgentRequest, emit: Session["emit"], signal: AbortSignal): Session {
+/** `english` is the family's message in English, when they wrote in another language. */
+export function startSession(request: AgentRequest, emit: Session["emit"], signal: AbortSignal, english?: string): Session {
   const session: Session = {
     case: structuredClone(request.case),
     event: request.event,
@@ -42,19 +43,19 @@ export function startSession(request: AgentRequest, emit: Session["emit"], signa
     signal,
     emit,
   };
-  applyEvent(session);
+  applyEvent(session, english);
   return session;
 }
 
 /** The part of an event that is a human decision, never the model's. */
-function applyEvent(s: Session): void {
+function applyEvent(s: Session, english?: string): void {
   const { event, case: c } = s;
   switch (event.type) {
     case "message": {
       const text = maskAadhaar(event.text);
       s.event = { type: "message", text };
-      c.history.push({ role: "family", text, at: c.now });
-      s.evidence.push(text);
+      c.history.push({ role: "family", text, ...(english && { en: maskAadhaar(english) }), at: c.now });
+      s.evidence.push(text, english ?? "");
       break;
     }
     case "document":

@@ -21,11 +21,13 @@ export default function Home() {
     window.addEventListener("pageshow", check);
     return () => window.removeEventListener("pageshow", check);
   }, []);
+  // Word order differs, so the amount sits wherever the translation puts it.
+  const [before, after = ""] = t("The driver fled. The law still owes this family {0}.", "").split("{0}");
   const steps = [
     {
       Icon: Mic,
       name: t("Tell your story", "अपनी बात बताएं"),
-      detail: t("Speak or type in Hindi or English.", "हिन्दी या अंग्रेज़ी में बोलें या लिखें।"),
+      detail: t("Speak or type in your own language.", "अपनी भाषा में बोलें या लिखें।"),
     },
     {
       Icon: FileCheck2,
@@ -59,7 +61,7 @@ export default function Home() {
                   <br />
                   this family{" "}
                 </>
-              ) : (
+              ) : lang === "hi-IN" ? (
                 <>
                   ड्राइवर भाग गया।
                   <br />
@@ -67,14 +69,16 @@ export default function Home() {
                   <br />
                   कानूनी हक़ है{" "}
                 </>
+              ) : (
+                before
               )}
-              <span>
+              <span dir="ltr">
                 ₹2,00,000
                 <svg aria-hidden="true" viewBox="0 0 300 14" preserveAspectRatio="none">
                   <path fill="#ea692f" d="M1 11Q98 -6 285 5L299 9Q174 3 14 14Z" />
                 </svg>
               </span>
-              .
+              {lang === "en-IN" || lang === "hi-IN" ? "." : after}
             </h1>
             <p>
               {t(

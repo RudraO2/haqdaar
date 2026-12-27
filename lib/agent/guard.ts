@@ -37,6 +37,9 @@ const CLAIMS_FILING = [
   /(मैंने|हमने)[^।.]{0,60}(जमा कर दिया|जमा कर दी|भेज दिया|भेज दी|दाखिल कर दिया|दाखिल कर दी)/,
 ];
 
+/** "A claim filed with the officer" turns into "has been filed" in translation. "Must be filed with" is fine. */
+const SOUNDS_FILED = /(?<!\bbe )\b(?:filed|lodged|submitted) (?:with|to|at|before|in)\b/i;
+
 export function findProblem(s: Session, reply: string): string | undefined {
   const known = [JSON.stringify(s.case), ...s.evidence].join("\n");
   const knownAmounts = new Set(amounts(known));
@@ -50,6 +53,7 @@ export function findProblem(s: Session, reply: string): string | undefined {
   if (badDate) return `it states the date ${badDate}, which no tool returned`;
 
   if (CLAIMS_FILING.some((re) => re.test(reply))) return "it says you filed or sent something. Only the family can do that";
+  if (!s.case.submittedAt && SOUNDS_FILED.test(reply)) return "it sounds as if the claim was already handed in. It was not. Say where the family has to take it";
   return undefined;
 }
 

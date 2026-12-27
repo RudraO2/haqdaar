@@ -57,8 +57,12 @@ function caseForModel(c: CaseFile): string {
 function eventForModel(s: Session): string {
   const { event, case: c, upload } = s;
   switch (event.type) {
-    case "message":
-      return `The family says: """${event.text}"""`;
+    case "message": {
+      const english = c.history.at(-1)?.en;
+      return english
+        ? `The family wrote in another language: """${event.text}"""\nIn English: """${english}"""\nUse the English spelling of names and places.`
+        : `The family says: """${event.text}"""`;
+    }
     case "document":
       return `The family added a photo. document_id: ${upload?.id}. File name: "${event.fileName.slice(0, 80)}".${
         event.hint ? ` They say it is: ${docName(event.hint, "en-IN")}.` : ""
@@ -78,7 +82,7 @@ export function firstMessages(s: Session): ChatMessage[] {
   const earlier = (s.event.type === "message" ? c.history.slice(0, -1) : c.history).slice(-8);
   return [
     { role: "system", content: SYSTEM.replace("{LANGUAGE}", language) },
-    ...earlier.map((h): ChatMessage => (h.role === "family" ? { role: "user", content: h.text } : { role: "assistant", content: h.text })),
+    ...earlier.map((h): ChatMessage => ({ role: h.role === "family" ? "user" : "assistant", content: h.en ?? h.text })),
     { role: "user", content: `CASE FILE\n${caseForModel(c)}\n\nWHAT JUST HAPPENED\n${eventForModel(s)}` },
   ];
 }

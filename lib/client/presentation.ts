@@ -1,7 +1,9 @@
 import type { CaseFile, Lang } from "@/lib/types";
+import { localise } from "./i18n";
 import { checkClocks, familyClocks, officeClocks } from "@/lib/rules/clocks";
 import { completenessIssues, nameIssues } from "@/lib/rules/checklist";
 import { computePayable } from "@/lib/rules/money";
+import { t } from "@/lib/rules/text";
 
 const fields: Record<string, [string, string]> = {
   firNumber: ["FIR number", "एफआईआर नंबर"],
@@ -50,10 +52,8 @@ const fields: Record<string, [string, string]> = {
 };
 
 export function fieldTitle(key: string, lang: Lang) {
-  return (
-    fields[key]?.[lang === "hi-IN" ? 1 : 0] ??
-    key.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2")
-  );
+  const [en, hi] = fields[key] ?? [];
+  return en && hi ? t(lang, en, hi) : key.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
 }
 
 // Localize labels without rewriting evidence, signed text, amounts or due dates.
@@ -78,12 +78,23 @@ export function presentCase(file: CaseFile, lang: Lang): CaseFile {
   return {
     ...file,
     language: lang,
-    money: sameAmounts && file.language !== lang ? estimate : file.money,
-    issues: file.issues.map((issue) => issues.find((local) => local.id === issue.id) ?? issue),
+    money: sameAmounts ? estimate : file.money,
+    issues: file.issues.map(
+      (issue) =>
+        issues.find((local) => local.id === issue.id) ?? {
+          ...issue,
+          title: localise(lang, issue.title),
+          fix: localise(lang, issue.fix),
+        },
+    ),
     clocks: clocks.map((clock) => {
       const local = timeline.find((item) => item.id === clock.id);
-      return local ? { ...clock, title: local.title, owner: local.owner, basis: local.basis } : clock;
+      return local
+        ? { ...clock, title: local.title, owner: local.owner, basis: local.basis }
+        : { ...clock, title: localise(lang, clock.title), owner: localise(lang, clock.owner), basis: localise(lang, clock.basis) };
     }),
-    drafts: file.drafts.filter((doc) => !documents.some((paper) => doc.id === "request_" + paper.type)),
+    drafts: file.drafts
+      .filter((doc) => !documents.some((paper) => doc.id === "request_" + paper.type))
+      .map((doc) => ({ ...doc, title: localise(lang, doc.title) })),
   };
 }

@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleHelp, LockKeyhole, ShieldCheck, X } from "lucide-react";
-import type { Lang } from "@/lib/types";
+import { CircleHelp, Languages, LoaderCircle, LockKeyhole, ShieldCheck, X } from "lucide-react";
+import { loadLanguage } from "@/lib/client/i18n";
+import { direction, htmlLang, isLang, LANGUAGES, type Lang } from "@/lib/languages";
+import { t as say } from "@/lib/rules/text";
 
 export type Translate = (en: string, hi: string) => string;
-type Locale = { lang: Lang; setLang: (value: Lang) => void; t: Translate; ready: boolean };
+type Locale = { lang: Lang; setLang: (value: Lang) => void; t: Translate; ready: boolean; loading: boolean };
 const Context = createContext<Locale | null>(null);
 export function useLocale() {
   return useContext(Context)!;
@@ -16,17 +18,27 @@ export function useLocale() {
 export function Preferences({ children }: { children: ReactNode }) {
   const [lang, setLanguage] = useState<Lang>("en-IN");
   const [ready, setReady] = useState(false);
-  function setLang(value: Lang) {
+  const [loading, setLoading] = useState(false);
+  const wanted = useRef<Lang>("en-IN");
+  async function setLang(value: Lang) {
+    wanted.current = value;
+    setLoading(true);
+    // Without its labels the page stays usable: the conversation is still in the chosen language.
+    await loadLanguage(value).catch(() => {});
+    if (wanted.current !== value) return;
+    setLoading(false);
     setLanguage(value);
-    document.documentElement.lang = value;
+    document.documentElement.lang = htmlLang(value);
+    document.documentElement.dir = direction(value);
     try {
       localStorage.setItem("haqdaar.language", value);
     } catch {}
   }
   useEffect(() => {
-    queueMicrotask(() => {
+    queueMicrotask(async () => {
       try {
-        if (localStorage.getItem("haqdaar.language") === "hi-IN") setLang("hi-IN");
+        const saved = localStorage.getItem("haqdaar.language");
+        if (isLang(saved) && saved !== "en-IN") await setLang(saved);
       } catch {}
       setReady(true);
     });
@@ -34,8 +46,8 @@ export function Preferences({ children }: { children: ReactNode }) {
       navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
     }
   }, []);
-  const t: Translate = (en, hi) => (lang === "hi-IN" ? hi : en);
-  return <Context.Provider value={{ lang, t, setLang, ready }}>{children}</Context.Provider>;
+  const t: Translate = (en, hi) => say(lang, en, hi);
+  return <Context.Provider value={{ lang, t, setLang, ready, loading }}>{children}</Context.Provider>;
 }
 
 export function Modal({
@@ -78,7 +90,7 @@ export function Modal({
 }
 
 export function Header({ busy = false, workspace = false }: { busy?: boolean; workspace?: boolean }) {
-  const { t, lang, setLang } = useLocale();
+  const { t, lang, setLang, loading } = useLocale();
   const [help, showHelp] = useState(false);
   const title = t("How it works", "कैसे काम करता है");
   return (
@@ -95,27 +107,25 @@ export function Header({ busy = false, workspace = false }: { busy?: boolean; wo
               <span>{title}</span>
             </button>
           )}
-          <div className="languages" role="group" aria-label={t("Language", "भाषा")}>
-            {(["en-IN", "hi-IN"] as const).map((l) => (
-              <button
-                key={l}
-                lang={l}
-                disabled={busy}
-                aria-pressed={lang === l}
-                onClick={() => setLang(l)}
-              >
-                {l === "en-IN" ? "English" : "हिन्दी"}
-              </button>
-            ))}
-          </div>
+          <label className="language">
+            {loading ? <LoaderCircle className="spin" /> : <Languages />}
+            <span className="sr-only">{t("Language", "भाषा")}</span>
+            <select value={lang} disabled={busy || loading} onChange={(e) => setLang(e.target.value as Lang)}>
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code} lang={htmlLang(l.code)}>
+                  {l.code === "en-IN" || l.code === lang ? l.name : `${l.name} · ${l.english}`}
+                </option>
+              ))}
+            </select>
+          </label>
         </nav>
         {help && (
           <Modal title={title} close={() => showHelp(false)}>
             <ol className="instructions">
               <li>
                 {t(
-                  "Tell Haqdaar about the accident in English or Hindi. Speak or type, one answer at a time.",
-                  "हिन्दी या अंग्रेज़ी में हादसे के बारे में बताएं। एक बार में एक जवाब बोलें या लिखें।",
+                  "Tell Haqdaar about the accident in your own language. Speak or type, one answer at a time.",
+                  "अपनी भाषा में हादसे के बारे में बताएं। एक बार में एक जवाब बोलें या लिखें।",
                 )}
               </li>
               <li>
@@ -131,6 +141,12 @@ export function Header({ busy = false, workspace = false }: { busy?: boolean; wo
                 )}
               </li>
             </ol>
+            <p>
+              {t(
+                "You can use 22 Indian languages and English. Labels in the newer languages are machine translated. The claim forms stay in English or Hindi, because offices ask for them that way.",
+                "आप 22 भारतीय भाषाओं और अंग्रेज़ी में बात कर सकते हैं। नई भाषाओं के लेबल मशीन से अनुवादित हैं। दावे के फ़ॉर्म अंग्रेज़ी या हिन्दी में रहते हैं, क्योंकि कार्यालय उन्हें इसी तरह माँगते हैं।",
+              )}
+            </p>
             <p>
               {t(
                 "The example shows the gross amount for a fatal hit-and-run where the vehicle could not be identified. Your route and amount depend on your case.",

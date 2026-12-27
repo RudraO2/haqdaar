@@ -940,3 +940,32 @@ dialog:has(.papers) {
     margin: 18mm;
   }
 }
+
+.listen.silent {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--muted);
+}
+.intro .listen.silent {
+  justify-content: center;
+}
+.in-short {
+  margin-bottom: 18px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--wash);
+}
+.in-short p {
+  margin-top: 4px;
+}
+.in-short small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+}
+@media print {
+  .in-short {
+    display: none;
+  }
+}

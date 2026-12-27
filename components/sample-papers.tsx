@@ -46,9 +46,9 @@ export function SamplePapers({
   function card(doc: Sample["documents"][number]) {
     const added = have(doc);
     const name =
-      lang === "hi-IN" && doc.hint
+      lang !== "en-IN" && doc.hint
         ? later.includes(doc) && doc.hint === "bank_passbook"
-          ? "सही नाम की पासबुक"
+          ? t("Passbook with the right name", "सही नाम की पासबुक")
           : docName(doc.hint, lang)
         : doc.title;
     const path = doc.file.startsWith("/") ? doc.file : "/samples/" + doc.file;

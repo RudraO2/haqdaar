@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { LoaderCircle, Mic, Square, Volume2, X } from "lucide-react";
+import { LoaderCircle, Mic, Square, Volume2, VolumeX, X } from "lucide-react";
+import { languageOf } from "@/lib/languages";
 import { useLocale } from "./shared";
 
 const STOP_AUDIO = "haqdaar:stop-audio";
@@ -69,6 +70,15 @@ export function ReadAloud({ text }: { text: string }) {
       }
     }
     await next();
+  }
+  const { name, speaks } = languageOf(lang);
+  if (!speaks) {
+    return (
+      <small className="listen silent">
+        <VolumeX />
+        {t(`Read-aloud is not available in ${name} yet`, "इस भाषा में पढ़कर सुनाने की सुविधा अभी नहीं है")}
+      </small>
+    );
   }
   return (
     <button type="button" className="plain listen" onClick={play}>

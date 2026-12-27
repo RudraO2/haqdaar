@@ -1,6 +1,7 @@
 // Contract between the web UI and the agent API. Change only with the lead.
 
-export type Lang = "en-IN" | "hi-IN";
+import type { Lang } from "./languages";
+export type { Lang };
 
 /** Which legal route the family's case follows. */
 export type Route = "unknown" | "hit_and_run" | "mact";
@@ -82,6 +83,8 @@ export interface Money {
 export interface ChatTurn {
   role: "family" | "agent";
   text: string;
+  /** English version, when the family uses a language other than English or Hindi. */
+  en?: string;
   at: string;
 }
 

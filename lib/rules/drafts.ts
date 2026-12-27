@@ -34,11 +34,14 @@ function calm(name: string | undefined): string | undefined {
 }
 
 /** Common words from papers and the family, for the Hindi drafts. */
-const HINDI_WORDS: Record<string, string> = {
+export const HINDI_WORDS: Record<string, string> = {
   male: "पुरुष", female: "महिला", wife: "पत्नी", husband: "पति", son: "पुत्र", daughter: "पुत्री", father: "पिता", mother: "माता",
-  brother: "भाई", sister: "बहन", parent: "माता या पिता", child: "संतान", sibling: "भाई या बहन", relative: "रिश्तेदार",
+  self: "स्वयं", brother: "भाई", sister: "बहन", parent: "माता या पिता", child: "संतान", sibling: "भाई या बहन", relative: "रिश्तेदार",
 };
-const inHindi = (lang: CaseFile["language"], word: string) => (lang === "hi-IN" ? (HINDI_WORDS[word.toLowerCase()] ?? word) : word);
+export const commonWord = (lang: CaseFile["language"], word: string) => {
+  const hindi = HINDI_WORDS[word.toLowerCase()];
+  return hindi ? t(lang, word, hindi) : word;
+};
 
 const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
 
@@ -60,14 +63,14 @@ function values(c: CaseFile) {
     victimParent: field(c, "parentOrSpouse", ...victimDocs) ?? BLANK,
     victimAddress: field(c, "address", ...victimDocs) ?? BLANK,
     victimBirth: formatDate(field(c, "dateOfBirth", "victim_id"), lang) || BLANK,
-    victimGender: inHindi(lang, field(c, "gender", ...victimDocs) ?? BLANK),
+    victimGender: commonWord(lang, field(c, "gender", ...victimDocs) ?? BLANK),
     claimant: field(c, "name", ...claimantDocs) ?? facts.claimantName ?? BLANK,
     claimantParent: field(c, "parentOrSpouse", ...claimantDocs) ?? BLANK,
     claimantAddress: field(c, "address", ...claimantDocs) ?? BLANK,
     claimantAadhaar: field(c, "idNumber", ...claimantDocs)?.startsWith("XXXX")
       ? `${field(c, "idNumber", ...claimantDocs)} ${t(lang, "(write the full number by hand)", "(पूरा नंबर हाथ से लिखें)")}`
       : BLANK,
-    relation: own ? t(lang, "Self", "स्वयं") : inHindi(lang, facts.relation ?? BLANK),
+    relation: own ? t(lang, "Self", "स्वयं") : commonWord(lang, facts.relation ?? BLANK),
     bank: calm(field(c, "bankName", "bank_passbook")) ?? BLANK,
     account: field(c, "accountNumber", "bank_passbook")
       ? `${field(c, "accountNumber", "bank_passbook")} ${t(lang, "(write the full number by hand)", "(पूरा नंबर हाथ से लिखें)")}`

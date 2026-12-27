@@ -1,6 +1,6 @@
 import { limited, MAX_AUDIO_BODY, readBody, tooLarge } from "@/lib/agent/limits";
 import { SarvamError, transcribe } from "@/lib/agent/sarvam";
-import type { Lang } from "@/lib/types";
+import { isLang } from "@/lib/languages";
 
 export const maxDuration = 45;
 
@@ -19,7 +19,8 @@ export async function POST(request: Request) {
   }
   const file = form.get("file");
   if (!(file instanceof File) || file.size === 0) return Response.json({ error: "The recording is missing" }, { status: 400 });
-  const language: Lang = form.get("language") === "hi-IN" ? "hi-IN" : "en-IN";
+  const asked = form.get("language");
+  const language = isLang(asked) ? asked : "en-IN";
 
   try {
     return Response.json(await transcribe(file, language, request.signal));

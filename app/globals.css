@@ -89,9 +89,17 @@ h2 {
   line-height: 1.2;
   letter-spacing: -0.035em;
 }
-:lang(hi-IN) :is(h1, h2, h3, .eyebrow) {
+:root:not(:lang(en)) :is(h1, h2, h3, .eyebrow) {
   letter-spacing: 0;
   line-height: 1.4;
+}
+/* Most Indian scripts need more room than Latin or Devanagari. */
+:root:not(:lang(en), :lang(hi)) .story h1 {
+  font-size: clamp(30px, 3.1vw, 46px);
+  line-height: 1.4;
+}
+[dir="rtl"] :is(.lucide-arrow-right, .lucide-chevron-right) {
+  transform: scaleX(-1);
 }
 .wrap {
   width: min(88%, 1280px);
@@ -105,7 +113,6 @@ nav,
 .icon,
 .actions,
 footer span,
-.languages,
 .stamp {
   display: flex;
   align-items: center;
@@ -191,37 +198,36 @@ nav {
   color: var(--ink);
   font-weight: 550;
 }
-.languages {
+.language {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--teal);
+}
+.language svg {
+  position: absolute;
+  inset-inline-start: 14px;
+  pointer-events: none;
+}
+.language select {
+  min-height: 48px;
+  max-width: 220px;
+  padding-block: 0;
+  padding-inline: 42px 14px;
   border: 1px solid #bfcac1;
   border-radius: 30px;
-  isolation: isolate;
-  padding-inline: 3px;
-}
-.languages button {
-  position: relative;
-  min-width: 70px;
+  background: transparent;
+  color: var(--ink);
   font-weight: 600;
-  padding-inline: 14px;
-  isolation: isolate;
+  cursor: pointer;
 }
-.languages button:before {
-  content: "";
-  position: absolute;
-  inset: 4px 1px;
-  z-index: -1;
-  border-radius: 26px;
-}
-.languages button[aria-pressed="true"] {
-  color: white;
-}
-.languages button[aria-pressed="true"]:before {
-  background: var(--teal);
-}
-.languages button[aria-pressed="false"]:hover:before {
+.language select:hover:not(:disabled) {
   background: var(--wash);
 }
-.languages button:lang(hi-IN) {
-  font-size: 17px;
+.language option {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 500;
 }
 .landing,
 .landing main {
@@ -330,14 +336,14 @@ nav {
   align-items: center;
   gap: 18px;
   padding: 2px 6%;
-  border-left: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
 }
 .process li:first-child {
   border: none;
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 .process li:last-child {
-  padding-right: 0;
+  padding-inline-end: 0;
 }
 .stamp {
   background: #e4eee7;
@@ -521,12 +527,13 @@ dialog::backdrop {
     gap: 3px;
     font-size: 14px;
   }
-  .languages button {
-    min-width: 51px;
-    padding-inline: 10px;
+  .language select {
+    max-width: 148px;
+    padding-inline: 36px 8px;
   }
-  .languages button:lang(hi-IN) {
-    font-size: 16px;
+  .language svg {
+    inset-inline-start: 11px;
+    width: 18px;
   }
   .hero {
     display: flex;
@@ -600,9 +607,13 @@ dialog::backdrop {
   .brand span {
     width: 30px;
   }
-  .languages button {
-    padding-inline: 7px;
-    min-width: 48px;
+  .language select {
+    max-width: 148px;
+    padding-inline: 36px 8px;
+  }
+  .language svg {
+    inset-inline-start: 11px;
+    width: 18px;
   }
   .help {
     width: 48px;

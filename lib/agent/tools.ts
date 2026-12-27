@@ -49,7 +49,7 @@ const str = (value: unknown, max = 120): string | undefined => {
 
 /** A name must come from the family's words or from a paper, not from the model. */
 function isGrounded(s: Session, name: string): boolean {
-  const said = s.case.history.filter((h) => h.role === "family").map((h) => h.text);
+  const said = s.case.history.filter((h) => h.role === "family").flatMap((h) => [h.text, h.en ?? ""]);
   const read = s.case.documents.flatMap((d) => Object.values(d.fields));
   const known = new Set(nameWords([...said, ...read, ...Object.values(s.case.facts).map(String)].join(" ")));
   return nameWords(name).every((word) => known.has(word));

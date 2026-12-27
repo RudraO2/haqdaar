@@ -1,23 +1,27 @@
 import { useState } from "react";
 import { Check, ChevronRight, Copy, FileCheck2, FileText, Printer, Share2 } from "lucide-react";
 import type { CaseFile, ClientEvent, GeneratedDoc } from "@/lib/types";
+import { workingLang } from "@/lib/languages";
 import { formatDate } from "@/lib/rules/dates";
+import { draftSummary } from "@/lib/rules/summary";
 import { Modal, useLocale } from "./shared";
 
 export type Send = (event: ClientEvent) => void;
 
 function Preview({
+  file,
   docs,
   close,
   approve,
   busy,
 }: {
+  file: CaseFile;
   docs: GeneratedDoc[];
   close: () => void;
   approve: (ids: string[]) => void;
   busy: boolean;
 }) {
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
   const [message, setMessage] = useState("");
   const [checked, setChecked] = useState(false);
   const pending = docs.filter((doc) => !doc.approved);
@@ -69,7 +73,16 @@ function Preview({
           <article key={doc.id}>
             {!doc.approved && <strong className="danger">{draft}</strong>}
             <h3>{doc.title}</h3>
-            <div className="body-text">{doc.body}</div>
+            <div className="in-short">
+              <strong>{t("In short", "आसान शब्दों में")}</strong>
+              <p>{draftSummary(doc, file, lang)}</p>
+              {workingLang(lang) !== lang && (
+                <small>{t("The paper below stays in English, because the office needs it that way.", "नीचे का कागज़ अंग्रेज़ी में है, क्योंकि कार्यालय को यही चाहिए।")}</small>
+              )}
+            </div>
+            <div className="body-text" dir="auto" lang={file.language === "hi-IN" ? "hi" : "en"}>
+              {doc.body}
+            </div>
           </article>
         ))}
       </div>
@@ -168,6 +181,7 @@ export function Drafts({ file, send, busy }: { file: CaseFile; send: Send; busy:
       )}
       {preview.length > 0 && (
         <Preview
+          file={file}
           docs={preview}
           close={() => setPreview([])}
           busy={busy}

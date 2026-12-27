@@ -15,6 +15,7 @@ import {
   Route,
 } from "lucide-react";
 import type { CaseFile, DocType } from "@/lib/types";
+import { commonWord } from "@/lib/rules/drafts";
 import { docName, rupees } from "@/lib/rules/text";
 import { howToGet, missingDocuments } from "@/lib/rules/checklist";
 import { daysBetween, formatDate } from "@/lib/rules/dates";
@@ -182,7 +183,7 @@ export function FilePanel({
   const details = [
     [t("Affected person", "पीड़ित"), facts.victimName],
     [t("Claimant", "दावेदार"), facts.claimantName],
-    [t("Relationship", "रिश्ता"), facts.relation],
+    [t("Relationship", "रिश्ता"), facts.relation && commonWord(lang, facts.relation)],
     [t("Accident date", "हादसे की तारीख"), formatDate(facts.accidentDate, lang)],
     [t("Place", "स्थान"), [facts.accidentPlace, facts.district, facts.state].filter(Boolean).join(", ")],
     [t("FIR number", "एफआईआर नंबर"), facts.firNumber],
@@ -280,7 +281,7 @@ export function FilePanel({
               {Object.entries(doc.fields).map(([key, val]) => (
                 <div key={key}>
                   <dt>{fieldTitle(key, lang)}</dt>
-                  <dd>{val}</dd>
+                  <dd dir="auto">{commonWord(lang, val)}</dd>
                 </div>
               ))}
             </dl>

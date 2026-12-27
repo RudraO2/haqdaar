@@ -26,6 +26,7 @@ import {
 import type { CaseFile, ClientEvent, DocType } from "@/lib/types";
 import { docName } from "@/lib/rules/text";
 import { checkClocks } from "@/lib/rules/clocks";
+import { localise } from "@/lib/client/i18n";
 import { presentCase } from "@/lib/client/presentation";
 import { Footer, Header, Modal, useLocale } from "./shared";
 import { Dictate, ReadAloud } from "./voice";
@@ -186,7 +187,7 @@ export function Workspace({ initial, initialText, storageError, storageKey, samp
         );
         const message =
           error instanceof AgentError
-            ? error.message
+            ? localise(lang, error.message)
             : error instanceof TypeError
               ? t(
                   "Couldn’t connect. Check your internet and retry.",
@@ -381,7 +382,7 @@ export function Workspace({ initial, initialText, storageError, storageKey, samp
               {file.history.map((turn, i) => (
                 <div className={"turn " + turn.role} key={i}>
                   <b>{turn.role === "family" ? t("You", "आप") : "Haqdaar"}</b>
-                  <div className="body-text">{turn.text}</div>
+                  <div className="body-text" dir="auto">{turn.text}</div>
                   {turn.role === "agent" && <ReadAloud text={turn.text} />}
                 </div>
               ))}
@@ -395,13 +396,13 @@ export function Workspace({ initial, initialText, storageError, storageKey, samp
                 </div>
               )}
               <Trace steps={steps} busy={!!pending} />
-              {reply && <div className="body-text">{reply}</div>}
+              {reply && <div className="body-text" dir="auto">{reply}</div>}
               <div className="sr-only" role="status">
                 {!pending && file.history.at(-1)?.role === "agent" ? file.history.at(-1)?.text : ""}
               </div>
               {needsReview && !pending && (
                 <button className="btn outline review" onClick={viewFile}>
-                  {(file.language === lang && approval?.title) ||
+                  {(file.language === lang && approval && localise(lang, approval.title)) ||
                     t("Review drafts in case file", "केस फ़ाइल में मसौदे जाँचें")}
                   <ChevronRight />
                 </button>
@@ -424,6 +425,7 @@ export function Workspace({ initial, initialText, storageError, storageKey, samp
                 <textarea
                   rows={2}
                   maxLength={4000}
+                  dir="auto"
                   placeholder={
                     active
                       ? t("Type a reply…", "जवाब लिखें…")

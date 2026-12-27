@@ -1,6 +1,7 @@
 import type {
   AgentRequest, CaseDocument, CaseFacts, CaseFile, ChatTurn, ClientEvent, Clock, GeneratedDoc, Issue, Money,
 } from "@/lib/types";
+import { LANGUAGES } from "@/lib/languages";
 import { parseDate } from "@/lib/rules/dates";
 import { maskAadhaar } from "@/lib/rules/mask";
 import { DOC_TYPES } from "@/lib/rules/text";
@@ -41,7 +42,7 @@ function caseFile(raw: unknown): CaseFile {
     : undefined;
   return {
     id: text(raw.id, 40) || "case",
-    language: oneOf(raw.language, ["en-IN", "hi-IN"], "en-IN"),
+    language: oneOf(raw.language, LANGUAGES.map((l) => l.code), "en-IN"),
     route: oneOf(raw.route, ["unknown", "hit_and_run", "mact"], "unknown"),
     facts: facts(raw.facts),
     documents: list(raw.documents, 20).map((d): CaseDocument => ({
@@ -71,7 +72,10 @@ function caseFile(raw: unknown): CaseFile {
     })),
     money,
     history: list(raw.history, 200).slice(-40).map((h): ChatTurn => ({
-      role: oneOf(h.role, ["family", "agent"], "family"), text: maskAadhaar(text(h.text, 2_000)), at: text(h.at, 40),
+      role: oneOf(h.role, ["family", "agent"], "family"),
+      text: maskAadhaar(text(h.text, 2_000)),
+      ...(typeof h.en === "string" && { en: maskAadhaar(text(h.en, 2_000)) }),
+      at: text(h.at, 40),
     })),
     now: parseDate(raw.now) ?? new Date().toISOString().slice(0, 10),
     submittedAt: parseDate(raw.submittedAt),

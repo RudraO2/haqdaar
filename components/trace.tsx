@@ -1,9 +1,10 @@
 import { Activity, Check, ChevronDown, CircleAlert, LoaderCircle } from "lucide-react";
 import type { Step } from "@/lib/client/agent";
+import { localise } from "@/lib/client/i18n";
 import { useLocale } from "./shared";
 
 export function Trace({ steps, busy }: { steps: Step[]; busy: boolean }) {
-  const { t } = useLocale();
+  const { t, lang } = useLocale();
   if (!steps.length && !busy) return null;
   const failed = steps.filter((step) => step.status === "failed").length;
   const status = busy
@@ -40,7 +41,7 @@ export function Trace({ steps, busy }: { steps: Step[]; busy: boolean }) {
               <CircleAlert />
             )}
             <div>
-              <strong>{label}</strong>
+              <strong>{localise(lang, label)}</strong>
               <small>
                 {tool} ·{" "}
                 {status === "done"
@@ -49,7 +50,7 @@ export function Trace({ steps, busy }: { steps: Step[]; busy: boolean }) {
                     ? t("Failed", "असफल")
                     : t("Running", "जारी है")}
               </small>
-              {detail && <p>{detail}</p>}
+              {detail && <p>{localise(lang, detail)}</p>}
             </div>
           </li>
         ))}

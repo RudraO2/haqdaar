@@ -1,4 +1,5 @@
 import type { Lang } from "@/lib/types";
+import { t } from "./text";
 
 const DAY_MS = 86_400_000;
 
@@ -8,11 +9,13 @@ const MONTHS: Record<string, number> = {
   सितंबर: 9, सितम्बर: 9, अक्टूबर: 10, अक्तूबर: 10, नवंबर: 11, नवम्बर: 11, दिसंबर: 12, दिसम्बर: 12,
 };
 
-/** Digits of the Indian scripts, Devanagari to Malayalam. Each script has them at the same place in its block. */
+/** Digits of any script as 0 to 9. In Unicode the ten digits of a script always sit together. */
 export function latinDigits(text: string): string {
-  return text.replace(/[\u0900-\u0d7f]/g, (ch) => {
-    const digit = (ch.charCodeAt(0) % 0x80) - 0x66;
-    return digit >= 0 && digit <= 9 ? String(digit) : ch;
+  return text.replace(/\p{Nd}/gu, (ch) => {
+    const code = ch.codePointAt(0)!;
+    let zero = code;
+    while (/\p{Nd}/u.test(String.fromCodePoint(zero - 1))) zero--;
+    return String((code - zero) % 10);
   });
 }
 
@@ -65,11 +68,14 @@ export function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
 }
 
+const MONTH_NAMES: [en: string, hi: string][] = [
+  ["January", "जनवरी"], ["February", "फ़रवरी"], ["March", "मार्च"], ["April", "अप्रैल"], ["May", "मई"], ["June", "जून"],
+  ["July", "जुलाई"], ["August", "अगस्त"], ["September", "सितंबर"], ["October", "अक्टूबर"], ["November", "नवंबर"], ["December", "दिसंबर"],
+];
+
 export function formatDate(iso: string | undefined, lang: Lang = "en-IN"): string {
   if (!iso) return "";
-  const ms = Date.parse(`${iso.slice(0, 10)}T00:00:00Z`);
-  if (Number.isNaN(ms)) return iso;
-  return new Intl.DateTimeFormat(lang === "hi-IN" ? "hi-IN-u-nu-latn" : "en-IN", {
-    day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
-  }).format(ms);
+  const date = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return iso;
+  return `${date.getUTCDate()} ${t(lang, ...MONTH_NAMES[date.getUTCMonth()])} ${date.getUTCFullYear()}`;
 }

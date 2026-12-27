@@ -1,4 +1,6 @@
 import type { AgentEvent, AgentRequest } from "@/lib/types";
+import { workingLang } from "@/lib/languages";
+import { maskAadhaar } from "@/lib/rules/mask";
 import { t } from "@/lib/rules/text";
 import { openSteps } from "./audit";
 import { extractFacts } from "./extract";
@@ -9,6 +11,7 @@ import { plainReply } from "./reply";
 import { plan, type ChatMessage } from "./sarvam";
 import { startSession, type Session } from "./session";
 import { runTool, TOOL_SPECS } from "./tools";
+import { fromEnglish, toEnglish } from "./translate";
 
 const MAX_TURNS = 10;
 const MAX_TOOLS = 18;
@@ -76,9 +79,18 @@ async function finishByRules(s: Session): Promise<void> {
   }
 }
 
-export async function runAgent(request: AgentRequest, emit: (event: AgentEvent) => void, signal: AbortSignal): Promise<void> {
-  const s = startSession(request, emit, signal);
-  const lang = s.case.language;
+export async function runAgent(request: AgentRequest, send: (event: AgentEvent) => void, signal: AbortSignal): Promise<void> {
+  const spoken = request.case.language;
+  const lang = workingLang(spoken);
+  const translated = spoken !== lang;
+  const emit = (event: AgentEvent) => send(event.type === "case" ? { type: "case", case: { ...event.case, language: spoken } } : event);
+
+  let english: string | undefined;
+  if (translated && request.event.type === "message") {
+    // Without a translation the agent still reads the original words.
+    english = await toEnglish(maskAadhaar(request.event.text), spoken, signal).catch(() => undefined);
+  }
+  const s = startSession({ ...request, case: { ...request.case, language: lang } }, emit, signal, english);
   emit({ type: "case", case: s.case });
   if (s.upload) {
     s.upload.reading = readUpload(s, s.upload);
@@ -96,9 +108,11 @@ export async function runAgent(request: AgentRequest, emit: (event: AgentEvent) 
   if (openSteps(s).length || !reply) await finishByRules(s);
   reply ??= plainReply(s);
 
-  s.case.history.push({ role: "agent", text: reply, at: s.case.now });
+  // If the translation fails, the family still gets the reply in English.
+  const shown = translated ? await fromEnglish(reply, spoken, signal).catch(() => reply) : reply;
+  s.case.history.push({ role: "agent", text: shown, ...(translated && { en: reply }), at: s.case.now });
   emit({ type: "case", case: s.case });
-  emit({ type: "say", text: reply });
+  emit({ type: "say", text: shown });
 
   const waiting = s.case.drafts.filter((d) => s.changedDrafts.has(d.id) && !d.approved).map((d) => d.id);
   if (waiting.length) {

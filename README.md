@@ -13,7 +13,7 @@ Portals accept applications. They do not tell a grieving family which route appl
 
 ## What the agent does
 
-The family talks or types, in Hindi or English, and photographs whatever papers they have.
+The family talks or types in English, Hindi or one of 21 other Indian languages (read-aloud in 11), and photographs whatever papers they have.
 
 ```mermaid
 flowchart LR
@@ -51,7 +51,7 @@ The rules reflect the law checked on 27 December 2026, including:
 
 ## Stack
 
-Next.js 16, React 19, TypeScript, Sarvam (planning, document reading, Hindi and English speech), Capacitor for Android, Vercel.
+Next.js 16, React 19, TypeScript, Sarvam (planning, document reading, speech and translation), Capacitor for Android, Vercel.
 
 ## Run it
 
