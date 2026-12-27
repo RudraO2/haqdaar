@@ -185,7 +185,7 @@ function runRoute(s: Session): ToolResult {
       ask_family: needs,
       ...(c.earlierClaim?.route === "hit_and_run" &&
         decision.route === "mact" && {
-          earlier_claim: `The family handed in a hit-and-run claim on ${formatDate(c.earlierClaim.submittedAt)}. draft_forms also writes a letter that tells the Claims Enquiry Officer that the vehicle is known. By Form IV, hit-and-run money must be returned if other compensation is awarded. Tell the family both things.`,
+          earlier_claim: `The family handed in a hit-and-run claim on ${formatDate(c.earlierClaim.submittedAt)}. draft_forms also writes a letter that tells the Claims Enquiry Officer that the vehicle is known. By Form IV, hit-and-run money must be returned only if other compensation is awarded. Tell the family both things. Do not say that the earlier claim must be withdrawn: the letter asks the office what happens to it.`,
         }),
     },
   };
