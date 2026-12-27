@@ -89,8 +89,10 @@ const VICTIM_DOCS: DocType[] = [
 /** Every place a victim or claimant name was read. */
 export function namesSeen(facts: CaseFacts, documents: CaseDocument[]): NameSeen[] {
   const seen: NameSeen[] = [];
+  // An injured person who claims for themselves is both, so the passbook is checked against the same ID.
+  const claimant = facts.relation === "self" ? "victim" : "claimant";
   if (facts.victimName) seen.push({ person: "victim", where: "family", name: facts.victimName });
-  if (facts.claimantName) seen.push({ person: "claimant", where: "family", name: facts.claimantName });
+  if (facts.claimantName) seen.push({ person: claimant, where: "family", name: facts.claimantName });
   for (const doc of documents) {
     const { fields } = doc;
     if (VICTIM_DOCS.includes(doc.type)) {
@@ -101,7 +103,7 @@ export function namesSeen(facts: CaseFacts, documents: CaseDocument[]): NameSeen
       seen.push({ person: "claimant", where: doc.type, name: fields.name, documentId: doc.id });
     }
     if (doc.type === "bank_passbook" && fields.accountHolder) {
-      seen.push({ person: "claimant", where: doc.type, name: fields.accountHolder, documentId: doc.id });
+      seen.push({ person: claimant, where: doc.type, name: fields.accountHolder, documentId: doc.id });
     }
   }
   return seen;

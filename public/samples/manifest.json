@@ -1,0 +1,98 @@
+{
+  "notice": "Synthetic samples. Every person, number and document is invented.",
+  "cases": [
+    {
+      "id": "hit-and-run-death",
+      "title": "Hit and run, husband died",
+      "language": "en-IN",
+      "opening": "My husband Ramesh Kumar Meena was hit by a truck on the night of 9 December 2026 on NH-48 near Shahpura in Jaipur district, Rajasthan. The truck did not stop and nobody saw the number. He died in the hospital the next morning. I am his wife, Sunita Devi. I do not know what to do now.",
+      "documents": [
+        {
+          "file": "hr-1-fir.png",
+          "hint": "fir",
+          "title": "FIR copy"
+        },
+        {
+          "file": "hr-2-death-certificate.png",
+          "hint": "death_certificate",
+          "title": "Death certificate"
+        },
+        {
+          "file": "hr-3-victim-id.png",
+          "hint": "victim_id",
+          "title": "Husband's ID"
+        },
+        {
+          "file": "hr-4-claimant-id.png",
+          "hint": "claimant_id",
+          "title": "Your ID"
+        },
+        {
+          "file": "hr-5-passbook.png",
+          "hint": "bank_passbook",
+          "title": "Your bank passbook"
+        }
+      ],
+      "later": [
+        {
+          "file": "hr-6-post-mortem.png",
+          "hint": "post_mortem",
+          "title": "Post-mortem report (arrives later)"
+        },
+        {
+          "file": "hr-7-passbook-corrected.png",
+          "hint": "bank_passbook",
+          "title": "Passbook with corrected name (arrives later)"
+        }
+      ]
+    },
+    {
+      "id": "injury-known-vehicle",
+      "title": "Leg fracture, car identified",
+      "language": "en-IN",
+      "opening": "I am Imran Ansari from Lucknow. On 12 December 2026 a car hit my scooter near Polytechnic crossing in Lucknow, Uttar Pradesh. My leg is fractured and I had an operation. The driver stopped and the police have the car number. How do I get compensation?",
+      "documents": [
+        {
+          "file": "in-1-fir.png",
+          "hint": "fir",
+          "title": "FIR copy"
+        },
+        {
+          "file": "in-2-discharge-summary.png",
+          "hint": "discharge_summary",
+          "title": "Discharge summary"
+        },
+        {
+          "file": "in-3-hospital-bill.png",
+          "hint": "hospital_bill",
+          "title": "Hospital bill"
+        },
+        {
+          "file": "in-4-victim-id.png",
+          "hint": "victim_id",
+          "title": "Your ID"
+        },
+        {
+          "file": "in-5-passbook.png",
+          "hint": "bank_passbook",
+          "title": "Your bank passbook"
+        }
+      ],
+      "later": [
+        {
+          "file": "in-6-injury-report.png",
+          "hint": "injury_report",
+          "title": "Injury report (arrives later)"
+        }
+      ]
+    },
+    {
+      "id": "just-now-hindi",
+      "title": "अभी हुआ हादसा, भाई अस्पताल में",
+      "language": "hi-IN",
+      "opening": "मेरे भाई विकास यादव को आज शाम कानपुर में एक गाड़ी ने टक्कर मार दी। गाड़ी वाला भाग गया। भाई अस्पताल में भर्ती है, पैर टूट गया है और सिर में भी चोट है। अस्पताल वाले पैसे माँग रहे हैं। मेरा नाम अजय यादव है। मैं क्या करूँ?",
+      "documents": [],
+      "later": []
+    }
+  ]
+}

@@ -5,8 +5,10 @@ export type Approval = Extract<AgentEvent, {type:"approval"}>;
 export interface Sample {
   id: string;
   title: string;
+  language?: CaseFile["language"];
   opening: string;
   documents: {file: string; hint?: DocType; title: string}[];
+  later?: Sample["documents"];
 }
 
 export async function getSamples(signal: AbortSignal): Promise<Sample[]> {
@@ -23,7 +25,12 @@ export async function sendEvent(request: AgentRequest, signal: AbortSignal, onEv
     method: "POST", headers: {"Content-Type":"application/json"},
     body: JSON.stringify(request), signal,
   });
-  if (!response.ok || !response.body) throw new Error();
+  if (!response.ok || !response.body) {
+    const hindi = request.case.language==="hi-IN";
+    if (response.status===429) throw new AgentError(hindi?"कुछ मिनट रुकें और फिर कोशिश करें।":"Please wait a few minutes before retrying.");
+    if (response.status===413) throw new AgentError(hindi?"फ़ाइल बहुत बड़ी है। छोटी फ़ाइल चुनें।":"This file is too large. Choose a smaller photo.");
+    throw new Error();
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffered = "";
