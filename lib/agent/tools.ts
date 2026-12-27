@@ -479,7 +479,7 @@ function runEscalation(s: Session, args: Args): ToolResult {
 function runRule(s: Session, args: Args): ToolResult {
   const topic = RULE_TOPICS.find((r) => r === args.topic) as RuleTopic | undefined;
   if (!topic) return refuse(t(s.case.language, "No verified rule on this", "इस पर कोई जाँचा हुआ नियम नहीं"), "No verified rule. Tell the family to confirm with the office.");
-  const rule = lookUpRule(topic, s.case.language);
+  const rule = lookUpRule(topic, s.case.route, s.case.language);
   return { ok: true, detail: rule.source, data: { ...rule, say: rule.confirm ? "Tell the family to confirm this with the office." : undefined } };
 }
 

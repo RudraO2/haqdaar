@@ -1,4 +1,4 @@
-import type { CaseDocument, CaseFile, Clock, DocType, GeneratedDoc } from "@/lib/types";
+import type { CaseFile, Clock, DocType, GeneratedDoc } from "@/lib/types";
 import { joinNames, missingDocuments, requirements } from "./checklist";
 import { daysBetween, formatDate } from "./dates";
 import { findNameConflicts, usableDocuments } from "./names";

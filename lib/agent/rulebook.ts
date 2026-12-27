@@ -1,4 +1,4 @@
-import type { Lang } from "@/lib/types";
+import type { Lang, Route } from "@/lib/types";
 import { BASIS, GI_COUNCIL, HIT_AND_RUN_AMOUNT, NO_FAULT_AMOUNT, RAHAT, type LegalBasis } from "@/lib/rules/scheme";
 import { rupees, t } from "@/lib/rules/text";
 
@@ -44,6 +44,16 @@ const RULES = {
     hi: `मालिक या बीमा कंपनी गलती साबित किए बिना तय राशि देती है। मृत्यु: ${rupees(NO_FAULT_AMOUNT.death)}। गंभीर चोट: ${rupees(NO_FAULT_AMOUNT.grievous)}। वकील से पुष्टि करें कि इसे लेने से धारा 166 का दावा बंद तो नहीं होता।`,
     basis: BASIS.noFault,
   },
+  tribunal_where_to_file: {
+    en: "The claim petition goes to the Motor Accident Claims Tribunal under section 166. Which district's tribunal you may choose depends on where the accident happened and where you live. Confirm that with the tribunal office or a lawyer.",
+    hi: "दावा याचिका धारा 166 के तहत मोटर दुर्घटना दावा अधिकरण में जाती है। किस ज़िले के अधिकरण में दाखिल कर सकते हैं, यह दुर्घटना की जगह और आपके पते पर निर्भर करता है। अधिकरण कार्यालय या वकील से पुष्टि करें।",
+    basis: { ...BASIS.tribunalLimit, text: "Section 166, Motor Vehicles Act 1988", verified: false },
+  },
+  tribunal_decision_time: {
+    en: "We have no verified time limit for the tribunal to decide. Ask the tribunal office for the next hearing date.",
+    hi: "अधिकरण के फैसले की कोई जाँची हुई समय सीमा हमारे पास नहीं है। अधिकरण कार्यालय से अगली सुनवाई की तारीख पूछें।",
+    basis: { ...BASIS.tribunalLimit, text: "No verified time limit", verified: false },
+  },
   tribunal_time_limit: {
     en: "File within 6 months of the accident. If late, file anyway and see a lawyer: up to 12 more months is allowed for good reason, and a Supreme Court interim order currently stops dismissal for delay.",
     hi: "दुर्घटना के 6 महीने के अंदर दाखिल करें। देर हो जाए तो भी दाखिल करें और वकील से मिलें: ठोस कारण होने पर 12 महीने तक और मिल सकते हैं, और सुप्रीम कोर्ट का अंतरिम आदेश अभी देरी के कारण खारिज करने से रोकता है।",
@@ -69,7 +79,16 @@ const RULES = {
 export type RuleTopic = keyof typeof RULES;
 export const RULE_TOPICS = Object.keys(RULES) as RuleTopic[];
 
-export function lookUpRule(topic: RuleTopic, lang: Lang): { rule: string; source: string; confirm: boolean } {
+/** On the tribunal route the hit-and-run rules do not apply, so the same question gets the tribunal answer. */
+const ON_TRIBUNAL_ROUTE: Partial<Record<RuleTopic, RuleTopic>> = {
+  hit_and_run_amount: "no_fault_amount",
+  where_to_submit: "tribunal_where_to_file",
+  office_time: "tribunal_decision_time",
+  hit_and_run_time_limit: "tribunal_time_limit",
+};
+
+export function lookUpRule(asked: RuleTopic, route: Route, lang: Lang): { rule: string; source: string; confirm: boolean } {
+  const topic = route === "mact" ? (ON_TRIBUNAL_ROUTE[asked] ?? asked) : asked;
   const { en, hi, basis } = RULES[topic];
   return { rule: t(lang, en, hi), source: basis.text, confirm: !basis.verified };
 }
