@@ -1,0 +1,2 @@
+{ "appId": "in.haqdaar.app", "appName": "Haqdaar", "webDir": "www",
+  "server": { "url": "https://haqdaar-five.vercel.app/case", "cleartext": false, "errorPath": "offline.html" } }

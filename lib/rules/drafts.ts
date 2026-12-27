@@ -1,0 +1,416 @@
+import type { CaseDocument, CaseFile, Clock, DocType, GeneratedDoc } from "@/lib/types";
+import { missingDocuments, requirements } from "./checklist";
+import { daysBetween, formatDate } from "./dates";
+import { findNameConflicts } from "./names";
+import { GI_COUNCIL, HIT_AND_RUN_AMOUNT, NO_FAULT_AMOUNT } from "./scheme";
+import { docName, rupees, t } from "./text";
+
+/**
+ * Drafts are templates filled from the case. Nothing here comes from a model,
+ * and a blank stays a visible blank so nobody signs a guess.
+ */
+const BLANK = "____________";
+
+type Draft = Omit<GeneratedDoc, "approved">;
+
+function field(documents: CaseDocument[], key: string, ...types: DocType[]): string | undefined {
+  for (const type of types) {
+    const value = documents.find((d) => d.type === type)?.fields[key];
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function values(c: CaseFile) {
+  const { facts, documents: d, language: lang } = c;
+  const victimDocs: DocType[] = ["victim_id", "fir", "post_mortem", "death_certificate", "injury_report", "discharge_summary"];
+  const own = facts.relation === "self";
+  const claimantDocs: DocType[] = own ? ["victim_id"] : ["claimant_id"];
+  const place = [facts.accidentPlace, facts.district, facts.state].filter(Boolean).join(", ");
+  return {
+    lang,
+    own,
+    death: facts.severity === "death",
+    victim: field(d, "name", "victim_id") ?? field(d, "victimName", ...victimDocs) ?? facts.victimName ?? BLANK,
+    victimParent: field(d, "parentOrSpouse", ...victimDocs) ?? BLANK,
+    victimAddress: field(d, "address", ...victimDocs) ?? BLANK,
+    victimBirth: field(d, "dateOfBirth", "victim_id") ?? BLANK,
+    victimGender: field(d, "gender", ...victimDocs) ?? BLANK,
+    claimant: field(d, "name", ...claimantDocs) ?? facts.claimantName ?? BLANK,
+    claimantParent: field(d, "parentOrSpouse", ...claimantDocs) ?? BLANK,
+    claimantAddress: field(d, "address", ...claimantDocs) ?? BLANK,
+    claimantAadhaar: field(d, "idNumber", ...claimantDocs)?.startsWith("XXXX")
+      ? `${field(d, "idNumber", ...claimantDocs)} ${t(lang, "(write the full number by hand)", "(पूरा नंबर हाथ से लिखें)")}`
+      : BLANK,
+    relation: own ? t(lang, "Self", "स्वयं") : (facts.relation ?? BLANK),
+    bank: field(d, "bankName", "bank_passbook") ?? BLANK,
+    account: field(d, "accountNumber", "bank_passbook")
+      ? `${field(d, "accountNumber", "bank_passbook")} ${t(lang, "(write the full number by hand)", "(पूरा नंबर हाथ से लिखें)")}`
+      : BLANK,
+    ifsc: field(d, "ifsc", "bank_passbook") ?? BLANK,
+    accidentDate: formatDate(facts.accidentDate, lang) || BLANK,
+    accidentTime: field(d, "accidentTime", "fir") ?? BLANK,
+    place: place || BLANK,
+    district: facts.district ?? BLANK,
+    station: field(d, "policeStation", "fir") ?? BLANK,
+    fir: facts.firNumber ?? field(d, "firNumber", "fir") ?? BLANK,
+    firDate: field(d, "firDate", "fir") ?? BLANK,
+    hospital: field(d, "hospital", "post_mortem", "injury_report", "discharge_summary", "hospital_bill", "death_certificate") ?? BLANK,
+    injury: field(d, "injuries", "post_mortem", "injury_report", "discharge_summary") ?? BLANK,
+    vehicle: field(d, "vehicleNumber", "fir") ?? BLANK,
+    insurer: field(d, "insurer", "fir") ?? BLANK,
+    bill: field(d, "totalAmount", "hospital_bill"),
+    today: formatDate(c.now, lang),
+  };
+}
+
+const has = (c: CaseFile, type: DocType) => c.documents.some((d) => d.type === type);
+
+function attachLine(c: CaseFile, type: DocType): string {
+  return `${has(c, type) ? "[x]" : "[ ]"} ${docName(type, c.language)}`;
+}
+
+function formI(c: CaseFile): Draft {
+  const v = values(c);
+  const { lang } = v;
+  const opening = v.death
+    ? t(
+        lang,
+        `I, ${v.claimant}, son / daughter / spouse of ${v.claimantParent}, residing at ${v.claimantAddress}, as a legal representative of ${v.victim}, who died in a hit and run motor vehicle accident on ${v.accidentDate} at ${v.place}, hereby apply for the grant of compensation on account of death from the Motor Vehicle Accident Fund. Necessary particulars are given below.`,
+        `मैं, ${v.claimant}, पुत्र / पुत्री / पति / पत्नी ${v.claimantParent}, निवासी ${v.claimantAddress}, ${v.victim} का/की कानूनी प्रतिनिधि, जिनकी ${v.accidentDate} को ${v.place} में हिट एंड रन दुर्घटना में मृत्यु हुई, मोटर वाहन दुर्घटना निधि से मृत्यु के मुआवज़े के लिए आवेदन करता/करती हूँ। ज़रूरी विवरण नीचे हैं।`,
+      )
+    : t(
+        lang,
+        `I, ${v.victim}, son / daughter / spouse of ${v.victimParent}, residing at ${v.victimAddress}, having been grievously injured in a hit and run motor vehicle accident on ${v.accidentDate} at ${v.place}, hereby apply for grant of compensation from the Central Government's Motor Vehicle Accident Fund. Necessary particulars are given below.`,
+        `मैं, ${v.victim}, पुत्र / पुत्री / पति / पत्नी ${v.victimParent}, निवासी ${v.victimAddress}, ${v.accidentDate} को ${v.place} में हिट एंड रन दुर्घटना में गंभीर रूप से घायल हुआ/हुई, केंद्र सरकार की मोटर वाहन दुर्घटना निधि से मुआवज़े के लिए आवेदन करता/करती हूँ। ज़रूरी विवरण नीचे हैं।`,
+      );
+  const rows: [string, string, string][] = [
+    ["Name and father's name of the person injured / dead (husband's name for a married woman or widow)", "घायल / मृत व्यक्ति का नाम और पिता का नाम (विवाहित महिला या विधवा के लिए पति का नाम)", `${v.victim}, ${v.victimParent}`],
+    ["Address of the person injured / dead", "घायल / मृत व्यक्ति का पता", v.victimAddress],
+    ["Date of birth of the person injured / dead", "घायल / मृत व्यक्ति की जन्म तिथि", v.victimBirth],
+    ["Gender of the person injured / dead", "घायल / मृत व्यक्ति का लिंग", v.victimGender],
+    ["Aadhaar number of the claimant", "दावेदार का आधार नंबर", v.claimantAadhaar],
+    ["Contact details of the claimant (mobile, email)", "दावेदार का संपर्क (मोबाइल, ईमेल)", BLANK],
+    ["Bank account details", "बैंक खाते का विवरण", t(lang, `${v.bank}. Account: ${v.account}. IFSC: ${v.ifsc}`, `${v.bank}। खाता: ${v.account}। IFSC: ${v.ifsc}`)],
+    ["Place, date and time of the accident", "दुर्घटना की जगह, तारीख और समय", `${v.place}, ${v.accidentDate}, ${v.accidentTime}`],
+    ["Nature of injuries sustained", "चोटों का विवरण", v.injury],
+    ["Copy of death certificate", "मृत्यु प्रमाण पत्र की कॉपी", v.death ? (has(c, "death_certificate") ? t(lang, "Attached", "संलग्न") : t(lang, "NOT YET ATTACHED", "अभी संलग्न नहीं")) : t(lang, "Not applicable", "लागू नहीं")],
+    ["Police station where the accident took place or was registered", "थाना जहाँ दुर्घटना हुई या दर्ज हुई", `${v.station}. FIR ${v.fir}`],
+    ["Hospital or doctor who attended on the injured / dead", "इलाज करने वाला अस्पताल या डॉक्टर", v.hospital],
+    ["Name and address of the claimant", "दावेदार का नाम और पता", v.own ? `${v.victim}, ${v.victimAddress}` : `${v.claimant}, ${v.claimantAddress}`],
+    ["Relationship with the deceased", "मृतक से रिश्ता", v.death ? v.relation : t(lang, "Not applicable", "लागू नहीं")],
+    ["Any other helpful information", "अन्य उपयोगी जानकारी", t(lang, "The vehicle fled and has not been identified.", "गाड़ी भाग गई और उसकी पहचान नहीं हुई है।")],
+  ];
+  return {
+    id: "form_i",
+    kind: "claim_form",
+    title: t(lang, "Form I: application for compensation", "फॉर्म I: मुआवज़े का आवेदन"),
+    body: [
+      "FORM I",
+      t(lang, "[Paragraph 20 (1)]", "[पैरा 20 (1)]"),
+      t(lang, "Compensation to Victims of Hit and Run Motor Accidents Scheme, 2022", "हिट एंड रन मोटर दुर्घटना पीड़ित मुआवज़ा योजना, 2022"),
+      "",
+      opening,
+      "",
+      ...rows.map(([en, hi, value], i) => `${i + 1}. ${t(lang, en, hi)}: ${value}`),
+      "",
+      t(lang, "I hereby swear and affirm that all the facts noted above are true to the best of my knowledge and belief.", "मैं शपथ लेकर कहता/कहती हूँ कि ऊपर दी गई सभी बातें मेरी जानकारी और विश्वास के अनुसार सही हैं।"),
+      "",
+      `${t(lang, "Date", "तारीख")}: ${BLANK}`,
+      `${t(lang, "Place", "स्थान")}: ${BLANK}`,
+      `${t(lang, "Signature of the claimant", "दावेदार के हस्ताक्षर")}: ${BLANK}`,
+      ...(lang === "hi-IN" ? ["", "यह फॉर्म I का हिंदी रूप है। कार्यालय अंग्रेज़ी या राज्य की भाषा का फॉर्म माँग सकता है।"] : []),
+    ].join("\n"),
+  };
+}
+
+function formIV(c: CaseFile): Draft {
+  const v = values(c);
+  const { lang } = v;
+  return {
+    id: "form_iv",
+    kind: "undertaking",
+    title: t(lang, "Form IV: undertaking to refund", "फॉर्म IV: राशि लौटाने का वचन"),
+    body: [
+      "FORM IV",
+      t(lang, "[Paragraph 20 (1)]", "[पैरा 20 (1)]"),
+      t(lang, "UNDERTAKING FOR REFUND OF CLAIM", "दावा राशि लौटाने का वचन पत्र"),
+      t(lang, "(Under section 163 of the Motor Vehicles Act, 1988)", "(मोटर वाहन अधिनियम, 1988 की धारा 163 के तहत)"),
+      "",
+      t(
+        lang,
+        `I, ${v.claimant}, as legal representative of the deceased / injured ${v.victim}, hereby give undertaking that I shall refund the amount of compensation that may be awarded to me under section 161 of the Act, to the Hit and Run Compensation Fund of the Motor Vehicle Accident Fund, in case I am awarded any other compensation or amount in lieu of or by way of satisfaction of a claim for compensation in respect of death or grievous hurt to ${v.victim} under any other provisions of the Motor Vehicles Act, 1988 or any other law for the time being in force or otherwise.`,
+        `मैं, ${v.claimant}, मृतक / घायल ${v.victim} का/की कानूनी प्रतिनिधि, यह वचन देता/देती हूँ कि यदि ${v.victim} की मृत्यु या गंभीर चोट के लिए मुझे मोटर वाहन अधिनियम, 1988 या किसी अन्य कानून के तहत कोई और मुआवज़ा मिलता है, तो मैं अधिनियम की धारा 161 के तहत मिली राशि मोटर वाहन दुर्घटना निधि के हिट एंड रन मुआवज़ा कोष में लौटा दूँगा/दूँगी।`,
+      ),
+      "",
+      `${t(lang, "Signature of the legal representative", "कानूनी प्रतिनिधि के हस्ताक्षर")}: ${BLANK}`,
+      `${t(lang, "Date", "तारीख")}: ${BLANK}`,
+    ].join("\n"),
+  };
+}
+
+function petition(c: CaseFile): Draft {
+  const v = values(c);
+  const { lang } = v;
+  const noFault = c.facts.severity ? rupees(NO_FAULT_AMOUNT[c.facts.severity]) : BLANK;
+  return {
+    id: "petition",
+    kind: "claim_form",
+    title: t(lang, "Claim petition for the tribunal (draft)", "अधिकरण के लिए दावा याचिका (ड्राफ्ट)"),
+    body: [
+      t(lang, `BEFORE THE MOTOR ACCIDENT CLAIMS TRIBUNAL, ${v.district.toUpperCase()}`, `मोटर दुर्घटना दावा अधिकरण, ${v.district} के समक्ष`),
+      t(lang, "Application for compensation under section 166 of the Motor Vehicles Act, 1988", "मोटर वाहन अधिनियम, 1988 की धारा 166 के तहत मुआवज़े का आवेदन"),
+      "",
+      `${t(lang, "Applicant", "आवेदक")}: ${v.own ? v.victim : v.claimant}, ${v.own ? v.victimAddress : v.claimantAddress}`,
+      `${t(lang, "Injured / deceased person", "घायल / मृत व्यक्ति")}: ${v.victim} (${t(lang, "applicant's relation", "आवेदक का रिश्ता")}: ${v.relation})`,
+      `${t(lang, "Vehicle", "गाड़ी")}: ${v.vehicle}`,
+      `${t(lang, "Owner and driver", "मालिक और चालक")}: ${BLANK}`,
+      `${t(lang, "Insurance company", "बीमा कंपनी")}: ${v.insurer}`,
+      "",
+      t(
+        lang,
+        `1. On ${v.accidentDate}, time ${v.accidentTime}, at ${v.place}, ${v.victim} was hit by vehicle ${v.vehicle}.`,
+        `1. ${v.accidentDate}, समय ${v.accidentTime}, ${v.place} में ${v.victim} को गाड़ी ${v.vehicle} ने टक्कर मारी।`,
+      ),
+      t(lang, `2. The accident is recorded as FIR ${v.fir} at ${v.station}.`, `2. दुर्घटना ${v.station} में एफआईआर ${v.fir} के रूप में दर्ज है।`),
+      t(lang, `3. Injuries: ${v.injury}. Treated at ${v.hospital}.`, `3. चोटें: ${v.injury}। इलाज: ${v.hospital}।`),
+      `4. ${t(lang, "Treatment cost shown on the bill", "बिल में दिखा इलाज का खर्च")}: ${v.bill ?? BLANK}`,
+      `5. ${t(lang, "Work and monthly income before the accident", "दुर्घटना से पहले का काम और मासिक आमदनी")}: ${BLANK}`,
+      `6. ${t(lang, "Amount claimed (decide with a lawyer)", "माँगी गई राशि (वकील के साथ तय करें)")}: ${BLANK}`,
+      "",
+      t(
+        lang,
+        `Note for the lawyer: section 164 gives a fixed ${noFault} without proving fault. Decide with the family whether to use section 164 or section 166 before signing anything from the insurer.`,
+        `वकील के लिए नोट: धारा 164 में गलती साबित किए बिना ${noFault} तय है। बीमा कंपनी के किसी भी कागज़ पर साइन करने से पहले परिवार के साथ तय करें कि धारा 164 लेनी है या धारा 166।`,
+      ),
+      "",
+      `${t(lang, "Signature of the applicant", "आवेदक के हस्ताक्षर")}: ${BLANK}    ${t(lang, "Date", "तारीख")}: ${BLANK}`,
+      "",
+      t(lang, "Each tribunal has its own printed format. Confirm it with the tribunal office.", "हर अधिकरण का अपना छपा हुआ फॉर्मेट होता है। अधिकरण कार्यालय से पुष्टि करें।"),
+    ].join("\n"),
+  };
+}
+
+function coverLetter(c: CaseFile): Draft {
+  const v = values(c);
+  const { lang } = v;
+  const hit = c.route === "hit_and_run";
+  const missing = missingDocuments(c.route, c.facts, c.documents);
+  const amount = c.facts.severity ? rupees(HIT_AND_RUN_AMOUNT[c.facts.severity]) : BLANK;
+  const attached = requirements(c.route, c.facts).map((r) => attachLine(c, r.type));
+  return {
+    id: "cover_letter",
+    kind: "cover_letter",
+    title: hit
+      ? t(lang, "Cover letter to the Claims Enquiry Officer", "दावा जाँच अधिकारी के नाम पत्र")
+      : t(lang, "Letter to the insurance company", "बीमा कंपनी के नाम पत्र"),
+    body: [
+      `${t(lang, "To", "सेवा में")},`,
+      hit
+        ? t(lang, `The Claims Enquiry Officer (SDO / Tehsildar)\nSub-division of ${v.place}`, `दावा जाँच अधिकारी (एसडीओ / तहसीलदार)\nउपखंड: ${v.place}`)
+        : t(lang, `The Claims Manager\n${v.insurer}`, `दावा प्रबंधक\n${v.insurer}`),
+      "",
+      `${t(lang, "Date", "तारीख")}: ${v.today}`,
+      `${t(lang, "Subject", "विषय")}: ${
+        hit
+          ? t(lang, `Claim under the Hit and Run Scheme, 2022 for ${v.victim}, FIR ${v.fir}`, `हिट एंड रन योजना, 2022 के तहत ${v.victim} का दावा, एफआईआर ${v.fir}`)
+          : t(lang, `Accident of ${v.accidentDate}, vehicle ${v.vehicle}, FIR ${v.fir}`, `${v.accidentDate} की दुर्घटना, गाड़ी ${v.vehicle}, एफआईआर ${v.fir}`)
+      }`,
+      "",
+      `${t(lang, "Sir / Madam", "महोदय / महोदया")},`,
+      "",
+      hit
+        ? t(
+            lang,
+            `${v.victim} was hit by an unidentified vehicle on ${v.accidentDate} at ${v.place}. I am submitting Form I and Form IV for the compensation of ${amount} fixed under section 161 of the Motor Vehicles Act, 1988.\n\nUnder paragraph 21 of the scheme, the enquiry report is due within one month of this application. Please give me a dated receipt with the application number.`,
+            `${v.accidentDate} को ${v.place} में ${v.victim} को एक अज्ञात गाड़ी ने टक्कर मारी। मोटर वाहन अधिनियम, 1988 की धारा 161 के तहत तय ${amount} के मुआवज़े के लिए मैं फॉर्म I और फॉर्म IV जमा कर रहा/रही हूँ।\n\nयोजना के पैरा 21 के अनुसार जाँच रिपोर्ट इस आवेदन के एक महीने के अंदर देनी होती है। कृपया आवेदन संख्या के साथ तारीख वाली रसीद दें।`,
+          )
+        : t(
+            lang,
+            `${v.victim} was injured by the vehicle insured with you. Please confirm the policy number, the claim reference and the name of the officer handling this accident. This letter does not accept any settlement and does not give up any right under section 164 or section 166 of the Motor Vehicles Act, 1988.`,
+            `आपके यहाँ बीमित गाड़ी से ${v.victim} घायल हुए/हुईं। कृपया पॉलिसी नंबर, दावा संख्या और इस दुर्घटना को देखने वाले अधिकारी का नाम बताएँ। यह पत्र किसी समझौते को स्वीकार नहीं करता और मोटर वाहन अधिनियम, 1988 की धारा 164 या 166 का कोई अधिकार नहीं छोड़ता।`,
+          ),
+      "",
+      `${t(lang, "Papers attached", "संलग्न कागज़")}:`,
+      ...attached,
+      ...(missing.length
+        ? ["", t(lang, `To follow: ${missing.map((m) => docName(m, lang)).join(", ")}. It has been asked for.`, `बाद में देंगे: ${missing.map((m) => docName(m, lang)).join(", ")}। इसके लिए अनुरोध किया जा रहा है।`)]
+        : []),
+      "",
+      `${v.own ? v.victim : v.claimant}`,
+      `${t(lang, "Mobile", "मोबाइल")}: ${BLANK}    ${t(lang, "Signature", "हस्ताक्षर")}: ${BLANK}`,
+    ].join("\n"),
+  };
+}
+
+function checklist(c: CaseFile): Draft {
+  const { language: lang } = c;
+  const hit = c.route === "hit_and_run";
+  const rows = requirements(c.route, c.facts).map((r) => attachLine(c, r.type));
+  return {
+    id: "checklist",
+    kind: "checklist",
+    title: t(lang, "Checklist to carry", "साथ ले जाने की सूची"),
+    body: [
+      t(lang, "Carry originals and two photocopies of each paper.", "हर कागज़ की मूल प्रति और दो फोटोकॉपी ले जाएँ।"),
+      "",
+      ...(hit
+        ? [t(lang, "[ ] Form I, signed", "[ ] फॉर्म I, हस्ताक्षर के साथ"), t(lang, "[ ] Form IV, signed", "[ ] फॉर्म IV, हस्ताक्षर के साथ")]
+        : [t(lang, "[ ] Claim petition, checked by a lawyer", "[ ] दावा याचिका, वकील से जाँची हुई")]),
+      ...rows,
+      "",
+      t(lang, "At the office", "कार्यालय में"),
+      t(lang, "1. Hand in the file yourself. Haqdaar does not submit anything.", "1. फाइल खुद जमा करें। हक़दार कुछ भी जमा नहीं करता।"),
+      t(lang, "2. Ask for a receipt with the date and the application number.", "2. तारीख और आवेदन संख्या वाली रसीद माँगें।"),
+      t(lang, "3. Come back here and tell me the date. I will start the clocks.", "3. यहाँ लौटकर तारीख बताएँ। मैं समय गिनना शुरू करूँगा।"),
+    ].join("\n"),
+  };
+}
+
+export function formDrafts(c: CaseFile): Draft[] {
+  if (c.route === "hit_and_run") return [formI(c), formIV(c), coverLetter(c), checklist(c)];
+  if (c.route === "mact") return [petition(c), coverLetter(c), checklist(c)];
+  return [];
+}
+
+/** Letter asking an office for a paper the family does not have. */
+export function requestLetter(c: CaseFile, type: DocType): Draft {
+  const v = values(c);
+  const { lang } = v;
+  const fromPolice = type === "fir" || (type === "post_mortem" && v.hospital === BLANK);
+  const to = fromPolice
+    ? t(lang, `The Station House Officer\n${v.station}`, `थाना प्रभारी\n${v.station}`)
+    : t(lang, `The Medical Superintendent\n${v.hospital}`, `चिकित्सा अधीक्षक\n${v.hospital}`);
+  const name = docName(type, lang);
+  return {
+    id: `request_${type}`,
+    kind: "cover_letter",
+    title: t(lang, `Request for the missing paper: ${name}`, `छूटे हुए कागज़ का अनुरोध: ${name}`),
+    body: [
+      `${t(lang, "To", "सेवा में")},`,
+      to,
+      "",
+      `${t(lang, "Date", "तारीख")}: ${v.today}`,
+      `${t(lang, "Subject", "विषय")}: ${t(lang, `Copy of ${name}, ${v.victim}, FIR ${v.fir}`, `${name} की कॉपी, ${v.victim}, एफआईआर ${v.fir}`)}`,
+      "",
+      `${t(lang, "Sir / Madam", "महोदय / महोदया")},`,
+      "",
+      t(
+        lang,
+        `${v.victim} was hurt in a road accident on ${v.accidentDate} at ${v.place}. The case is recorded as FIR ${v.fir} at ${v.station}. I am the claimant (relation: ${v.relation}).\n\nI need a certified copy of the ${name} to complete a compensation claim under the Motor Vehicles Act, 1988. Please issue the copy, or tell me in writing which office holds it.`,
+        `${v.accidentDate} को ${v.place} में हुई सड़क दुर्घटना में ${v.victim} प्रभावित हुए/हुईं। मामला ${v.station} में एफआईआर ${v.fir} के रूप में दर्ज है। मैं दावेदार हूँ (रिश्ता: ${v.relation})।\n\nमोटर वाहन अधिनियम, 1988 के तहत मुआवज़े का दावा पूरा करने के लिए मुझे ${name} की प्रमाणित कॉपी चाहिए। कृपया कॉपी जारी करें, या लिखकर बताएँ कि यह किस कार्यालय के पास है।`,
+      ),
+      "",
+      v.own ? v.victim : v.claimant,
+      `${t(lang, "Mobile", "मोबाइल")}: ${BLANK}    ${t(lang, "Signature", "हस्ताक्षर")}: ${BLANK}`,
+    ].join("\n"),
+  };
+}
+
+/** One declaration covering every spelling found for each person. */
+export function samePersonDeclaration(c: CaseFile): Draft | undefined {
+  const conflicts = findNameConflicts(c.facts, c.documents);
+  if (!conflicts.length) return undefined;
+  const v = values(c);
+  const { lang } = v;
+  const people = (["victim", "claimant"] as const).flatMap((person) => {
+    const own = conflicts.filter((x) => x.person === person);
+    if (!own.length) return [];
+    const where = (x: (typeof own)[number]["other"]) => (x.where === "family" ? "" : ` (${docName(x.where, lang)})`);
+    const all = [own[0].reference, ...own.map((x) => x.other)].map((x) => `"${x.name}"${where(x)}`);
+    return [
+      t(
+        lang,
+        `${all.join(" and ")} are the names of one and the same person, the ${person === "victim" ? "victim of the accident" : "claimant"}.`,
+        `${all.join(" और ")} एक ही व्यक्ति के नाम हैं, जो ${person === "victim" ? "दुर्घटना का पीड़ित" : "दावेदार"} है।`,
+      ),
+    ];
+  });
+  return {
+    id: "same_person",
+    kind: "undertaking",
+    title: t(lang, "Same-person declaration for the name mismatch", "नाम के अंतर के लिए 'एक ही व्यक्ति' घोषणा पत्र"),
+    body: [
+      t(lang, "DECLARATION OF ONE AND THE SAME PERSON", "एक ही व्यक्ति होने का घोषणा पत्र"),
+      "",
+      t(lang, `I, ${v.claimant}, residing at ${v.claimantAddress}, solemnly declare:`, `मैं, ${v.claimant}, निवासी ${v.claimantAddress}, सत्यनिष्ठा से घोषणा करता/करती हूँ:`),
+      "",
+      ...people.map((line, i) => `${i + 1}. ${line}`),
+      `${people.length + 1}. ${t(lang, "I make this declaration to support a road accident compensation claim.", "यह घोषणा सड़क दुर्घटना मुआवज़े के दावे के लिए है।")}`,
+      "",
+      `${t(lang, "Signature", "हस्ताक्षर")}: ${BLANK}    ${t(lang, "Date", "तारीख")}: ${BLANK}`,
+      "",
+      t(lang, "Sign this only before a notary. Confirm with the office whether it wants this on stamp paper.", "इस पर केवल नोटरी के सामने साइन करें। कार्यालय से पुष्टि करें कि क्या यह स्टाम्प पेपर पर चाहिए।"),
+    ].join("\n"),
+  };
+}
+
+/** Reminder for a step that has passed its date. */
+export function escalationLetter(c: CaseFile, clock: Clock): Draft {
+  const v = values(c);
+  const { lang } = v;
+  const late = daysBetween(clock.dueAt, c.now);
+  const due = formatDate(clock.dueAt, lang);
+  const filed = formatDate(c.submittedAt, lang) || BLANK;
+  const to: Record<string, string> = {
+    enquiry: t(
+      lang,
+      `The Claims Settlement Commissioner (District Magistrate / Collector)\nDistrict ${v.district}\n\nCopy to: Member-Secretary, District Road Safety Committee`,
+      `दावा निपटान आयुक्त (ज़िला मजिस्ट्रेट / कलेक्टर)\nज़िला ${v.district}\n\nप्रतिलिपि: सदस्य सचिव, ज़िला सड़क सुरक्षा समिति`,
+    ),
+    sanction: t(
+      lang,
+      `The Claims Settlement Commissioner (District Magistrate / Collector)\nDistrict ${v.district}\n\nCopy to: Member-Secretary, District Road Safety Committee; State Road Safety Council`,
+      `दावा निपटान आयुक्त (ज़िला मजिस्ट्रेट / कलेक्टर)\nज़िला ${v.district}\n\nप्रतिलिपि: सदस्य सचिव, ज़िला सड़क सुरक्षा समिति; राज्य सड़क सुरक्षा परिषद`,
+    ),
+    payment: t(lang, `General Insurance Council\nEmail: ${GI_COUNCIL.email}\nPhone: ${GI_COUNCIL.phone}`, `जनरल इंश्योरेंस काउंसिल\nईमेल: ${GI_COUNCIL.email}\nफोन: ${GI_COUNCIL.phone}`),
+    tribunal_follow_up: t(lang, `The Registrar\nMotor Accident Claims Tribunal, ${v.district}`, `रजिस्ट्रार\nमोटर दुर्घटना दावा अधिकरण, ${v.district}`),
+  };
+  const ask: Record<string, string> = {
+    enquiry: t(
+      lang,
+      `The enquiry report was due within one month of the application (paragraph 21 of the scheme), by ${due}. It is ${late} day(s) late. Please direct the Claims Enquiry Officer to send the report and tell me the date it is sent.`,
+      `योजना के पैरा 21 के अनुसार जाँच रिपोर्ट आवेदन के एक महीने के अंदर, यानी ${due} तक आनी थी। इसमें ${late} दिन की देरी हो चुकी है। कृपया दावा जाँच अधिकारी को रिपोर्ट भेजने का निर्देश दें और भेजने की तारीख मुझे बताएँ।`,
+    ),
+    sanction: t(
+      lang,
+      `The sanction order was due, as far as possible, within 15 days of the enquiry report, by ${due}. It is ${late} day(s) late. Please issue the order in Form III, or give me the reason for the delay in writing.`,
+      `जाँच रिपोर्ट मिलने के 15 दिन के अंदर, जहाँ तक संभव हो, यानी ${due} तक मंज़ूरी का आदेश आना था। इसमें ${late} दिन की देरी हो चुकी है। कृपया फॉर्म III में आदेश जारी करें, या देरी का कारण लिखकर दें।`,
+    ),
+    payment: t(
+      lang,
+      `Payment was due within 15 days of the sanction order (paragraph 23(4) of the scheme), by ${due}. It is ${late} day(s) late. The time can be extended by up to 30 days only with recorded reasons. Please pay the amount, or send me the recorded reasons.`,
+      `योजना के पैरा 23(4) के अनुसार मंज़ूरी के आदेश के 15 दिन के अंदर, यानी ${due} तक भुगतान होना था। इसमें ${late} दिन की देरी हो चुकी है। कारण दर्ज करके ही यह समय 30 दिन तक बढ़ सकता है। कृपया भुगतान करें, या दर्ज किए गए कारण भेजें।`,
+    ),
+    tribunal_follow_up: t(
+      lang,
+      "Please tell me the case number and the next hearing date of my claim petition.",
+      "कृपया मेरी दावा याचिका का केस नंबर और अगली सुनवाई की तारीख बताएँ।",
+    ),
+  };
+  return {
+    id: `escalation_${clock.id}`,
+    kind: "escalation",
+    title: t(lang, `Reminder letter: ${clock.title}`, `याद दिलाने वाला पत्र: ${clock.title}`),
+    body: [
+      `${t(lang, "To", "सेवा में")},`,
+      to[clock.id] ?? clock.owner,
+      "",
+      `${t(lang, "Date", "तारीख")}: ${v.today}`,
+      `${t(lang, "Subject", "विषय")}: ${t(lang, `Delay in the claim of ${v.victim}, FIR ${v.fir}, submitted on ${filed}`, `${v.victim} के दावे में देरी, एफआईआर ${v.fir}, जमा करने की तारीख ${filed}`)}`,
+      "",
+      `${t(lang, "Sir / Madam", "महोदय / महोदया")},`,
+      "",
+      t(
+        lang,
+        `I submitted a compensation claim for ${v.victim} on ${filed}. The accident happened on ${v.accidentDate} at ${v.place}.`,
+        `मैंने ${filed} को ${v.victim} के लिए मुआवज़े का दावा जमा किया। दुर्घटना ${v.accidentDate} को ${v.place} में हुई थी।`,
+      ),
+      "",
+      ask[clock.id] ?? "",
+      "",
+      v.own ? v.victim : v.claimant,
+      `${t(lang, "Application number", "आवेदन संख्या")}: ${BLANK}    ${t(lang, "Mobile", "मोबाइल")}: ${BLANK}    ${t(lang, "Signature", "हस्ताक्षर")}: ${BLANK}`,
+    ].join("\n"),
+  };
+}
