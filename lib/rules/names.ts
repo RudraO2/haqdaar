@@ -1,6 +1,7 @@
 import type { CaseDocument, CaseFacts, DocType } from "@/lib/types";
 
-export type NameVerdict = "match" | "spelling" | "mismatch";
+/** partial: every word of the shorter name is in the longer one, as in Imran Ansari and Mohd Imran Ansari. */
+export type NameVerdict = "match" | "spelling" | "partial" | "mismatch";
 
 const HONORIFICS = new Set([
   "mr", "mrs", "ms", "miss", "shri", "shree", "sri", "sh", "smt", "km", "kumari", "dr", "late", "lt",
@@ -71,8 +72,10 @@ export function compareNames(a: string, b: string): NameVerdict {
   if (!left.length || !right.length) return "match";
   const key = (words: string[]) => [...words].sort().join(" ");
   if (key(left) === key(right)) return "match";
-  if (key(left.map(soundKey)) === key(right.map(soundKey))) return "spelling";
-  return "mismatch";
+  const [l, r] = [left.map(soundKey), right.map(soundKey)];
+  if (key(l) === key(r)) return "spelling";
+  const [short, long] = l.length < r.length ? [l, r] : [r, l];
+  return short.length < long.length && short.every((word) => long.includes(word)) ? "partial" : "mismatch";
 }
 
 export interface NameSeen {
@@ -113,7 +116,29 @@ export interface NameConflict {
   person: "victim" | "claimant";
   verdict: Exclude<NameVerdict, "match">;
   reference: NameSeen;
-  other: NameSeen;
+  /** The other spelling, and every paper that carries it. */
+  name: string;
+  where: DocType[];
+}
+
+/**
+ * Papers whose name shares no word with the person the family named. That is
+ * usually the wrong photo, not a spelling problem.
+ */
+export function papersOfSomeoneElse(facts: CaseFacts, documents: CaseDocument[]): NameSeen[] {
+  const seen = namesSeen(facts, documents);
+  return (["victim", "claimant"] as const).flatMap((person) => {
+    const said = seen.find((s) => s.person === person && s.where === "family");
+    if (!said) return [];
+    const known = nameWords(said.name).map(soundKey);
+    return seen.filter((s) => s.person === person && s.where !== "family" && !nameWords(s.name).some((w) => known.includes(soundKey(w))));
+  });
+}
+
+/** Papers that belong to this case. A paper about somebody else is kept in view but never used. */
+export function usableDocuments(facts: CaseFacts, documents: CaseDocument[]): CaseDocument[] {
+  const strangers = new Set(papersOfSomeoneElse(facts, documents).map((s) => s.documentId));
+  return documents.filter((d) => !strangers.has(d.id));
 }
 
 /**
@@ -121,7 +146,7 @@ export interface NameConflict {
  * other paper against it. Otherwise the first name seen is.
  */
 export function findNameConflicts(facts: CaseFacts, documents: CaseDocument[]): NameConflict[] {
-  const seen = namesSeen(facts, documents);
+  const seen = namesSeen(facts, usableDocuments(facts, documents));
   const conflicts: NameConflict[] = [];
   for (const person of ["victim", "claimant"] as const) {
     const all = seen.filter((s) => s.person === person);
@@ -132,7 +157,10 @@ export function findNameConflicts(facts: CaseFacts, documents: CaseDocument[]): 
     for (const other of papers) {
       if (other === reference) continue;
       const verdict = compareNames(reference.name, other.name);
-      if (verdict !== "match") conflicts.push({ person, verdict, reference, other });
+      if (verdict === "match") continue;
+      const same = conflicts.find((c) => c.person === person && compareNames(c.name, other.name) === "match");
+      if (same) same.where.push(other.where as DocType);
+      else conflicts.push({ person, verdict, reference, name: other.name, where: [other.where as DocType] });
     }
   }
   return conflicts;

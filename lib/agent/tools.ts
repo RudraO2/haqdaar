@@ -1,14 +1,15 @@
 import type { CaseFacts, DocType, Lang, Severity } from "@/lib/types";
-import { completenessIssues, howToGet, missingDocuments, missingFacts, nameIssues, requirements } from "@/lib/rules/checklist";
-import { checkClocks, familyClocks, finishClock, officeClocks } from "@/lib/rules/clocks";
+import { completenessIssues, dateIssues, doubtIssue, howToGet, joinNames, missingDocuments, missingFacts, nameIssues, requirements } from "@/lib/rules/checklist";
+import { checkClocks, familyClocks, finishClock, isOfficeClock, officeClocks } from "@/lib/rules/clocks";
 import { daysBetween, formatDate, parseDate } from "@/lib/rules/dates";
-import { escalationLetter, formDrafts, requestLetter, samePersonDeclaration } from "@/lib/rules/drafts";
+import { escalationLetter, formDrafts, nextEscalation, requestLetter, samePersonDeclaration } from "@/lib/rules/drafts";
 import { maskAadhaar } from "@/lib/rules/mask";
 import { computePayable } from "@/lib/rules/money";
-import { findNameConflicts, namesSeen, nameWords } from "@/lib/rules/names";
+import { findNameConflicts, namesSeen, nameWords, papersOfSomeoneElse, usableDocuments } from "@/lib/rules/names";
 import { decideRoute } from "@/lib/rules/route";
 import { DOC_TYPES, docName, rupees, t } from "@/lib/rules/text";
-import { readUpload, summarise } from "./read";
+import { readyToDraft } from "./audit";
+import { cleanField, readUpload, summarise } from "./read";
 import { lookUpRule, RULE_TOPICS, type RuleTopic } from "./rulebook";
 import type { ToolSpec } from "./sarvam";
 import { dropDraft, putDocument, putDraft, putIssues, type Session } from "./session";
@@ -104,7 +105,14 @@ function recordFacts(s: Session, args: Args): ToolResult {
     s.stale.money = true;
   }
   s.stale.completeness = true;
-  if (changed.some((k) => k === "victimName" || k === "claimantName")) s.stale.names = s.case.documents.length > 0;
+  if (changed.some((k) => k === "victimName" || k === "claimantName")) {
+    s.stale.names = s.case.documents.length > 0;
+    // A paper set aside as someone else's may belong to the case now.
+    for (const paper of usableDocuments(facts, s.case.documents)) {
+      const unsure = (key: string) => s.case.issues.some((i) => i.id === `check:${paper.type}:${key}`);
+      mergeFromPaper(s, paper.type, Object.fromEntries(Object.entries(paper.fields).filter(([key]) => !unsure(key))));
+    }
+  }
   if (s.case.drafts.length) s.stale.forms = true;
 
   const shown = changed.flatMap((key) => {
@@ -177,7 +185,16 @@ async function readDocument(s: Session, args: Args): Promise<ToolResult> {
   upload.state = "read";
   const doc = { id: upload.id, type: reading.type, fileName: upload.fileName, fields: reading.fields, addedAt: c.now };
   putDocument(s, doc);
-  const notes = mergeFromPaper(s, reading.type, reading.fields);
+  const unsure = reading.doubts.map((d) => doubtIssue(reading.type, d.key, d.readings, lang));
+  putIssues(s, [`check:${reading.type}:`], unsure);
+  const sure = Object.fromEntries(Object.entries(reading.fields).filter(([key]) => !reading.doubts.some((d) => d.key === key)));
+  const belongs = usableDocuments(c.facts, c.documents).some((d) => d.id === doc.id);
+  const notes = belongs
+    ? mergeFromPaper(s, reading.type, sure)
+    : ["The name on this paper is not the person the family named. It is not used and does not count. Tell the family and ask for the right photo. If they say it is the same person, call record_facts with the name as printed."];
+  if (reading.doubts.length) {
+    notes.push(`Two readers disagree on: ${reading.doubts.map((d) => `${d.key} ("${d.readings[0]}" or "${d.readings[1]}")`).join(", ")}. Ask the family to look at the paper and tell you the right one, then call correct_paper.`);
+  }
   if (upload.hint && upload.hint !== reading.type) {
     notes.push(`The family called it "${docName(upload.hint, "en-IN")}" but it is a ${docName(reading.type, "en-IN")}.`);
   }
@@ -186,7 +203,7 @@ async function readDocument(s: Session, args: Args): Promise<ToolResult> {
   return {
     ok: true,
     detail: `${docName(reading.type, lang)}: ${line}${reading.source === "sample" ? t(lang, " (saved sample reading)", " (सहेजी गई नमूना जानकारी)") : ""}`,
-    data: { document_type: reading.type, fields: reading.fields, notes },
+    data: { document_type: reading.type, fields: sure, notes },
   };
 }
 
@@ -208,7 +225,7 @@ function mergeFromPaper(s: Session, type: DocType, fields: Record<string, string
       facts.accidentDate = date;
       s.stale.route = true;
     } else if (date && facts.accidentDate !== date) {
-      notes.push(`The FIR gives the accident date ${date}, the family said ${facts.accidentDate}. Offices go by the FIR. Tell the family.`);
+      notes.push(`The FIR gives the accident date ${date}, the family said ${facts.accidentDate}. Ask which one is right.`);
     }
     if (fields.vehicleNumber && facts.vehicleKnown !== true) {
       notes.push(`The FIR names a vehicle: ${fields.vehicleNumber}. Record vehicleKnown true and decide the route again.`);
@@ -225,14 +242,34 @@ function mergeFromPaper(s: Session, type: DocType, fields: Record<string, string
   return notes;
 }
 
+function correctPaper(s: Session, args: Args): ToolResult {
+  const { case: c } = s;
+  const lang = c.language;
+  const doc = c.documents.findLast((d) => d.type === args.document_type);
+  const key = str(args.field, 40);
+  const raw = str(args.value, 200);
+  if (!doc || !key || !raw) return refuse(t(lang, "Nothing to correct", "ठीक करने को कुछ नहीं"), `Give document_type, field and value. Papers in the file: ${c.documents.map((d) => d.type).join(", ") || "none"}.`);
+  const value = cleanField(doc.type, key, raw);
+  if (!value) return refuse(t(lang, "This field is not on that paper", "यह जानकारी उस कागज़ पर नहीं है"), `Fields read from it: ${Object.keys(doc.fields).join(", ")}.`);
+  if (/name|holder/i.test(key) && !isGrounded(s, value)) return refuse(t(lang, "This name was not given", "यह नाम नहीं बताया गया"), "Use only a name the family typed or a paper shows.");
+  c.documents = c.documents.map((d) => (d.id === doc.id ? { ...d, fields: { ...d.fields, [key]: value } } : d));
+  putIssues(s, [`check:${doc.type}:${key}`], []);
+  if (doc.type === "fir" && key === "firNumber") c.facts.firNumber = value;
+  mergeFromPaper(s, doc.type, { [key]: value });
+  s.stale.names = true;
+  s.stale.completeness = true;
+  s.stale.forms = c.drafts.some((d) => d.kind === "claim_form");
+  return { ok: true, detail: `${docName(doc.type, lang)}: ${/date/i.test(key) ? formatDate(value, lang) : value}`, data: { corrected: key, value } };
+}
+
 function runCompleteness(s: Session): ToolResult {
   const { case: c } = s;
   const lang = c.language;
   if (c.route === "unknown" || !c.facts.severity) {
     return refuse(t(lang, "The route is not decided yet", "रास्ता अभी तय नहीं है"), "Decide the route first. It needs vehicleKnown and severity.");
   }
-  const issues = completenessIssues(c.route, c.facts, c.documents, lang);
-  putIssues(s, ["missing:", "fact:"], issues);
+  const issues = [...dateIssues(c.facts, c.documents, lang), ...completenessIssues(c.route, c.facts, c.documents, lang)];
+  putIssues(s, ["missing:", "fact:", "date:"], issues);
   s.stale.completeness = false;
   const need = requirements(c.route, c.facts).filter((r) => r.required);
   const missing = missingDocuments(c.route, c.facts, c.documents);
@@ -259,18 +296,29 @@ function runNames(s: Session): ToolResult {
   const conflicts = findNameConflicts(c.facts, c.documents);
   if (!conflicts.length) dropDraft(s, "same_person");
   const papers = namesSeen(c.facts, c.documents).filter((n) => n.where !== "family").length;
+  const strangers = papersOfSomeoneElse(c.facts, c.documents);
+  if (strangers.length) {
+    return {
+      ok: true,
+      detail: strangers.map((x) => t(lang, `The ${docName(x.where as DocType, lang)} names someone else: "${x.name}"`, `${docName(x.where as DocType, lang)} पर किसी और का नाम है: "${x.name}"`)).join("; "),
+      data: {
+        papers_naming_someone_else: strangers.map((x) => ({ document: docName(x.where as DocType, lang), name_on_paper: x.name, person: x.person, family_said: x.person === "victim" ? c.facts.victimName : c.facts.claimantName })),
+        advice: "Probably the wrong photo. Ask the family to check it.",
+      },
+    };
+  }
   return {
     ok: true,
     detail: conflicts.length
-      ? conflicts.map((x) => `"${x.reference.name}" ≠ "${x.other.name}" (${docName(x.other.where as DocType, lang)})`).join("; ")
+      ? conflicts.map((x) => `"${x.reference.name}" ≠ "${x.name}" (${joinNames(x.where, lang)})`).join("; ")
       : t(lang, `Names agree on ${papers} paper(s)`, `${papers} कागज़ों पर नाम एक जैसे हैं`),
     data: {
       conflicts: conflicts.map((x) => ({
         person: x.person,
         kind: x.verdict,
         name_on_id: x.reference.name,
-        other_name: x.other.name,
-        other_document: docName(x.other.where as DocType, lang),
+        other_name: x.name,
+        other_documents: joinNames(x.where, lang),
       })),
       papers_compared: papers,
     },
@@ -294,7 +342,7 @@ function runForms(s: Session): ToolResult {
   const { case: c } = s;
   const lang = c.language;
   if (c.route === "unknown" || !c.facts.severity) return refuse(t(lang, "The route is not decided yet", "रास्ता अभी तय नहीं है"), "Decide the route first.");
-  if (!c.documents.some((d) => d.type === "fir")) {
+  if (!usableDocuments(c.facts, c.documents).some((d) => d.type === "fir")) {
     return refuse(t(lang, "Waiting for the FIR", "एफआईआर का इंतज़ार"), "Too early. The forms need the FIR details. Ask for the FIR copy first.");
   }
   const drafts = formDrafts(c);
@@ -319,6 +367,9 @@ function runRequestLetter(s: Session, args: Args): ToolResult {
   const missing = missingDocuments(c.route, c.facts, c.documents);
   if (!type || !missing.includes(type)) {
     return refuse(t(c.language, "This paper is not missing", "यह कागज़ छूटा नहीं है"), `Missing papers are: ${missing.join(", ") || "none"}.`);
+  }
+  if (s.event.type !== "message" && !readyToDraft(s)) {
+    return refuse(t(c.language, "Waiting for the other papers first", "पहले बाकी कागज़ों का इंतज़ार"), "Too early. The family is still adding papers. Write this letter when they say they do not have the paper, or when the FIR, IDs and passbook are in.");
   }
   const draft = requestLetter(c, type);
   putDraft(s, draft);
@@ -354,18 +405,29 @@ function runCheckClocks(s: Session): ToolResult {
   const lang = c.language;
   if (!c.clocks.length) return refuse(t(lang, "No clocks are running", "कोई समय सीमा चालू नहीं है"), "No clocks yet.");
   c.clocks = checkClocks(c.clocks, c.now);
-  const overdue = c.clocks.filter((k) => k.status === "overdue");
+  const overdue = c.clocks.filter((k) => k.status === "overdue" && isOfficeClock(k.id));
+  const reminders = c.clocks.filter((k) => k.status === "overdue" && !isOfficeClock(k.id));
   const next = c.clocks.find((k) => k.status === "running");
+  const line = (k: (typeof overdue)[number]) =>
+    isOfficeClock(k.id)
+      ? t(lang, `${k.title} is ${daysBetween(k.dueAt, c.now)} days late`, `${k.title} में ${daysBetween(k.dueAt, c.now)} दिन की देरी`)
+      : t(lang, `Reminder due: ${k.title}`, `याद दिलाना: ${k.title}`);
   return {
     ok: true,
-    detail: overdue.length
-      ? overdue.map((k) => t(lang, `${k.title} is ${daysBetween(k.dueAt, c.now)} days late`, `${k.title} में ${daysBetween(k.dueAt, c.now)} दिन की देरी`)).join(", ")
+    detail: overdue.length || reminders.length
+      ? [...overdue, ...reminders].map(line).join(", ")
       : next
         ? t(lang, `On time. Next: ${next.title}, ${formatDate(next.dueAt, lang)}`, `समय पर। अगला: ${next.title}, ${formatDate(next.dueAt, lang)}`)
         : t(lang, "All steps are finished", "सभी चरण पूरे हुए"),
     data: {
       today: formatDate(c.now, lang),
-      overdue: overdue.map((k) => ({ clock_id: k.id, title: k.title, owner: k.owner, was_due: formatDate(k.dueAt, lang), days_late: daysBetween(k.dueAt, c.now) })),
+      offices_late: overdue.map((k) => ({ clock_id: k.id, title: k.title, owner: k.owner, was_due: formatDate(k.dueAt, lang), days_late: daysBetween(k.dueAt, c.now) })),
+      family_reminders_due: reminders.map((k) => ({
+        clock_id: k.id,
+        title: k.title,
+        was_due: formatDate(k.dueAt, lang),
+        note: "This is the family's own date. No office is late. Do not say that the tribunal is late.",
+      })),
       next: next && { title: next.title, owner: next.owner, due: formatDate(next.dueAt, lang), days_left: daysBetween(c.now, next.dueAt) },
     },
   };
@@ -378,7 +440,7 @@ function runProgress(s: Session, args: Args): ToolResult {
   const date = parseDate(args.date) ?? c.now;
   if (!clock) return refuse(t(lang, "This step was not found", "यह चरण नहीं मिला"), `Known clock ids: ${c.clocks.map((k) => k.id).join(", ") || "none"}.`);
   c.clocks = checkClocks(finishClock(c.clocks, clock.id, date), c.now);
-  dropDraft(s, `escalation_${clock.id}`);
+  c.drafts.filter((d) => d.id.startsWith(`escalation:${clock.id}:`) && !d.approved).forEach((d) => dropDraft(s, d.id));
   const next = c.clocks.find((k) => k.status !== "met");
   return {
     ok: true,
@@ -390,14 +452,28 @@ function runProgress(s: Session, args: Args): ToolResult {
 function runEscalation(s: Session, args: Args): ToolResult {
   const { case: c } = s;
   const lang = c.language;
-  const overdue = c.clocks.filter((k) => k.status === "overdue" && k.id !== "file_petition");
-  const clock = overdue.find((k) => k.id === args.clock_id) ?? (overdue.length === 1 ? overdue[0] : undefined);
-  if (!clock) {
-    return refuse(t(lang, "No office is late", "कोई कार्यालय देर से नहीं है"), `Only an overdue office step can be escalated. Overdue now: ${overdue.map((k) => k.id).join(", ") || "none"}.`);
+  const due = c.clocks.flatMap((clock) => {
+    const step = nextEscalation(c, clock);
+    return step ? [{ clock, step }] : [];
+  });
+  const found = due.find((d) => d.clock.id === args.clock_id) ?? (due.length === 1 ? due[0] : undefined);
+  if (!found) {
+    return refuse(t(lang, "No letter is needed now", "अभी किसी पत्र की ज़रूरत नहीं"), `Only an overdue step without a recent letter can be escalated. Needing a letter now: ${due.map((d) => d.clock.id).join(", ") || "none"}.`);
   }
-  const draft = escalationLetter(c, clock);
+  const { clock, step } = found;
+  const draft = escalationLetter(c, clock, step);
+  if (step.replaces) dropDraft(s, step.replaces);
   putDraft(s, draft);
-  return { ok: true, detail: draft.title, data: { draft: draft.title, addressed_to: draft.body.split("\n")[1], days_late: daysBetween(clock.dueAt, c.now), note: "Needs approval. The family sends it." } };
+  return {
+    ok: true,
+    detail: draft.title,
+    data: {
+      draft: draft.title,
+      addressed_to: draft.body.split("\n")[1],
+      ...(isOfficeClock(clock.id) ? { days_late: daysBetween(clock.dueAt, c.now) } : { note_on_delay: "This letter only asks for information. No office is late." }),
+      note: "Needs approval. The family sends it.",
+    },
+  };
 }
 
 function runRule(s: Session, args: Args): ToolResult {
@@ -442,6 +518,19 @@ export const TOOLS: Record<string, Tool> = {
     label: (l) => t(l, "Reading the photo", "फोटो पढ़ रहा हूँ"),
     run: readDocument,
   },
+  correct_paper: {
+    description: "Fix one field of a paper when the family tells you what is really printed on it, or answers a question about an unclear reading.",
+    parameters: object(
+      {
+        document_type: { type: "string", enum: DOC_TYPES },
+        field: { type: "string", enum: ["firNumber", "accidentDate", "accidentPlace", "victimName", "name", "dateOfDeath", "accountHolder", "accountNumber", "ifsc", "vehicleNumber", "idNumber", "totalAmount", "hospital", "policeStation", "district", "injuries", "address"] },
+        value: text("The right value, exactly as the family gave it"),
+      },
+      ["document_type", "field", "value"],
+    ),
+    label: (l) => t(l, "Correcting what I read", "पढ़ी हुई जानकारी ठीक कर रहा हूँ"),
+    run: correctPaper,
+  },
   check_completeness: {
     description: "List which papers and facts the claim still needs, and how to get each one. Call it after the route is decided and after every new paper.",
     parameters: NONE,
@@ -467,7 +556,7 @@ export const TOOLS: Record<string, Tool> = {
     run: runForms,
   },
   request_missing_document: {
-    description: "Write a letter asking the police or hospital for one missing paper.",
+    description: "Write a letter asking the police or hospital for one missing paper. Use it when the family says they do not have the paper, or when it is the last thing missing. Not while they are still adding papers.",
     parameters: object({ document_type: { type: "string", enum: ["fir", "post_mortem", "death_certificate", "injury_report", "discharge_summary", "hospital_bill"] } }, ["document_type"]),
     label: (l) => t(l, "Writing a request for the missing paper", "छूटे हुए कागज़ के लिए पत्र लिख रहा हूँ"),
     run: runRequestLetter,
@@ -485,9 +574,9 @@ export const TOOLS: Record<string, Tool> = {
     run: runStartClocks,
   },
   check_clocks: {
-    description: "Compare every clock with today's date and find offices that are late.",
+    description: "Compare every clock with today's date. Finds offices that are late and reminders that are due.",
     parameters: NONE,
-    label: (l) => t(l, "Checking if any office is late", "देख रहा हूँ कोई कार्यालय देर तो नहीं कर रहा"),
+    label: (l) => t(l, "Checking the clocks", "समय सीमाएँ देख रहा हूँ"),
     run: runCheckClocks,
   },
   record_progress: {
@@ -497,9 +586,9 @@ export const TOOLS: Record<string, Tool> = {
     run: runProgress,
   },
   draft_escalation: {
-    description: "Write a reminder letter for an office step that check_clocks found overdue.",
+    description: "Write the next letter for a step that check_clocks found overdue. It picks the right office: first the district, later the state council.",
     parameters: object({ clock_id: { type: "string", enum: ["enquiry", "sanction", "payment", "tribunal_follow_up"] } }, ["clock_id"]),
-    label: (l) => t(l, "Writing a letter about the delay", "देरी के बारे में पत्र लिख रहा हूँ"),
+    label: (l) => t(l, "Writing the next letter", "अगला पत्र लिख रहा हूँ"),
     run: runEscalation,
   },
   look_up_rule: {

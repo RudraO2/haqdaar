@@ -58,6 +58,11 @@ export const BASIS = {
     url: "https://egazette.gov.in/WriteReadData/2026/271642.pdf",
     verified: true,
   },
+  firCopy: {
+    text: "Section 173(2), Bharatiya Nagarik Suraksha Sanhita 2023 (PIB note on victim rights, July 2025)",
+    url: "https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/jul/doc2025730595601.pdf",
+    verified: true,
+  },
   tribunalInterimOrder: {
     text: "Supreme Court interim order, Bhagirathi Dash v Union of India, 4 November 2025",
     url: "https://www.livelaw.in/top-stories/no-motor-accident-claim-should-be-dismissed-as-time-barred-supreme-court-interim-order-s1663-mv-act-309095",

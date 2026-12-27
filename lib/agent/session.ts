@@ -85,7 +85,8 @@ export function putDocument(s: Session, doc: CaseDocument): void {
     ...s.case.documents.filter((d) => many.includes(doc.type) || d.type !== doc.type),
     doc,
   ];
-  s.stale = { route: s.stale.route, completeness: true, names: true, money: s.stale.money, forms: s.case.drafts.length > 0 };
+  dropDraft(s, `request_${doc.type}`);
+  s.stale = { ...s.stale, completeness: true, names: true, forms: s.case.drafts.some((d) => d.kind === "claim_form") };
 }
 
 /** Saves a draft. A changed text loses its old approval. */

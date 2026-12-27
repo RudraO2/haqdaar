@@ -1,36 +1,76 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Haqdaar · हक़दार
 
-## Getting Started
+**The driver fled. The law still owes the family ₹2,00,000.** Haqdaar is an AI agent that takes a road-accident family from the incident to a complete claim file, then watches the deadlines.
 
-First, run the development server:
+- **Live app:** https://haqdaar-five.vercel.app
+- **One click demo:** open the app and choose *Try a sample family*. No login. All sample papers are synthetic.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## The problem
+
+India recorded 68,584 hit-and-run accidents in 2024. In FY 2024-25, 6,987 hit-and-run compensation claims were registered ([Lok Sabha Q.6419, as tabulated by ABC Live](https://abclive.in/2026/04/25/lok-sabha-hit-and-run-cases/)). The two figures cover different periods and not every accident is eligible, but claims remain a small fraction.
+
+Portals accept applications. They do not tell a grieving family which route applies, which paper is missing, why two spellings of a name will get the file sent back, or what to do when an office goes quiet.
+
+## What the agent does
+
+The family talks or types, in Hindi or English, and photographs whatever papers they have.
+
+```mermaid
+flowchart LR
+  A[Family speaks or uploads] --> B{Agent plans}
+  B --> C[record_facts]
+  B --> D[decide_route]
+  B --> E[read_document]
+  B --> F[compare_names]
+  B --> G[compute_payable]
+  B --> H[draft_forms]
+  C & D & E & F & G & H --> I[Case check]
+  I -- something still open --> B
+  I -- clean --> J[Reply to family]
+  J --> K[Family approves drafts]
+  K --> L[start_clocks]
+  L -- deadline passes --> M[draft_escalation]
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- **Chooses the route:** PM RAHAT cashless treatment first, then the hit-and-run scheme (vehicle unknown) or the Motor Accident Claims Tribunal (vehicle known).
+- **Reads papers** from photos and finds what is missing or inconsistent. A mismatched name produces a declaration draft.
+- **Drafts** Form I, Form IV, a cover letter and a checklist.
+- **Stops for approval.** Nothing is final until the family says so, and Haqdaar never claims to have filed anything.
+- **Keeps watching.** Once the family records the hand-in date, it tracks each statutory clock and drafts an escalation when one lapses.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Every step appears live on screen, so you can see what the agent did and why.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Why the answers can be trusted
 
-## Learn More
+Money, deadlines, eligibility and document checklists are plain code in [`lib/rules`](lib/rules), each with its legal source. The model decides *which* tool to use; it does not invent amounts or dates. A reply that does not match the case file is rejected and rewritten.
 
-To learn more about Next.js, take a look at the following resources:
+The rules reflect the law checked on 27 December 2026, including:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- the 2 March 2026 amendment to the hit-and-run scheme (G.S.R. 153(E)), which removed the treatment-cost deduction,
+- the 15 August 2026 proviso to section 166(3) of the Motor Vehicles Act.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Stack
 
-## Deploy on Vercel
+Next.js 16, React 19, TypeScript, Sarvam (planning, document reading, Hindi and English speech), Capacitor for Android, Vercel.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Run it
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm install
+cp .env.example .env.local   # add your SARVAM_API_KEY
+npm run dev
+```
+
+Android app (needs JDK 21 and the Android SDK):
+
+```bash
+cd mobile && npm install && npx cap sync android
+cd android && ./gradlew assembleDebug
+```
+
+## Privacy and limits
+
+- The case stays on the phone. The server stores nothing; photos are sent to Sarvam to be read.
+- Aadhaar numbers are masked.
+- **This is not legal advice.** Haqdaar does not file anything with any government portal. A person submits the papers.
+- It has not yet been tested with real families or real claim offices.

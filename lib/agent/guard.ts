@@ -29,6 +29,8 @@ function dates(text: string): string[] {
   return (latinDigits(text).match(DATE) ?? []).map(parseDate).filter((d): d is string => Boolean(d));
 }
 
+const SPELLED_OUT = /(?<![\d.,]\s?)\b[a-z]+\s+(lakhs?|crores?|thousand)\b|(?<![\d.,०-९]\s?)(एक|दो|ढाई|डेढ़|तीन|चार|पाँच|पांच|दस|पचास)\s+(लाख|करोड़|हज़ार|हजार)/i;
+
 const CLAIMS_FILING = [
   /\b(i|we)(?:'ve| have| has)?\s+(?:already\s+|now\s+|just\s+)?(filed|submitted|sent|lodged|mailed|emailed|registered|forwarded)\b/i,
   /\b(claim|application|petition|letter|form)s?\s+(?:has|have)\s+been\s+(filed|submitted|sent|lodged)\s+(?:by me|for you|on your behalf)/i,
@@ -40,6 +42,8 @@ export function findProblem(s: Session, reply: string): string | undefined {
   const knownAmounts = new Set(amounts(known));
   const badAmount = amounts(reply).find((n) => n >= 1000 && !(n >= 1900 && n <= 2100) && !knownAmounts.has(n));
   if (badAmount !== undefined) return `it states the number ${badAmount}, which no tool returned`;
+
+  if (SPELLED_OUT.test(reply)) return "it spells an amount in words. Write amounts in digits exactly as the tool gave them";
 
   const knownDates = new Set(dates(known));
   const badDate = dates(reply).find((d) => !knownDates.has(d));

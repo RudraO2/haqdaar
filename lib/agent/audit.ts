@@ -1,5 +1,6 @@
 import { missingDocuments } from "@/lib/rules/checklist";
-import { findNameConflicts } from "@/lib/rules/names";
+import { nextEscalation } from "@/lib/rules/drafts";
+import { findNameConflicts, usableDocuments } from "@/lib/rules/names";
 import type { DocType } from "@/lib/types";
 import type { Session } from "./session";
 
@@ -15,7 +16,8 @@ const REQUESTABLE: DocType[] = ["post_mortem", "injury_report", "discharge_summa
 /** The FIR, both IDs and the passbook are enough to fill the forms. */
 export function readyToDraft(s: Session): boolean {
   const { documents, facts, route } = s.case;
-  const have = (type: DocType) => documents.some((d) => d.type === type);
+  const usable = usableDocuments(facts, documents);
+  const have = (type: DocType) => usable.some((d) => d.type === type);
   return (
     route !== "unknown" &&
     Boolean(facts.severity) &&
@@ -37,7 +39,7 @@ export function openSteps(s: Session): NextStep[] {
 
   if (upload?.state === "waiting") add("read_document", "a new photo has not been read", { document_id: upload.id });
 
-  const vehicle = c.documents.find((d) => d.type === "fir")?.fields.vehicleNumber;
+  const vehicle = usableDocuments(c.facts, c.documents).find((d) => d.type === "fir")?.fields.vehicleNumber;
   if (vehicle && c.facts.vehicleKnown !== true) add("record_facts", `the FIR names the vehicle ${vehicle}`, { vehicleKnown: true });
 
   if (stale.route || (c.route === "unknown" && c.facts.vehicleKnown !== undefined)) {
@@ -73,9 +75,8 @@ export function openSteps(s: Session): NextStep[] {
     add("check_clocks", "time has passed and the clocks have not been checked");
   }
   for (const clock of c.clocks) {
-    if (clock.status === "overdue" && clock.id !== "file_petition" && !c.drafts.some((d) => d.id === `escalation_${clock.id}`)) {
-      add("draft_escalation", `${clock.title} is overdue`, { clock_id: clock.id });
-    }
+    const step = nextEscalation(c, clock);
+    if (step) add("draft_escalation", `${clock.title} is overdue and needs a letter`, { clock_id: clock.id });
   }
   return steps;
 }

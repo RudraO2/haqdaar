@@ -4,11 +4,26 @@ import { useLocale } from "./shared";
 
 const STOP_AUDIO = "haqdaar:stop-audio";
 
-export function ReadAloud({text}: {text:string}) {
-  const {lang,t} = useLocale();
+// The speech endpoint accepts at most 900 characters at a time.
+function speechParts(text: string) {
+  const parts: string[] = [];
+  while (text.length > 900) {
+    const start = text.slice(0, 900);
+    const sentence = Math.max(start.lastIndexOf(". "), start.lastIndexOf("।"), start.lastIndexOf("? "));
+    const cut =
+      sentence > 450 ? sentence + 1 : start.lastIndexOf(" ") > 0 ? start.lastIndexOf(" ") : 900;
+    parts.push(text.slice(0, cut));
+    text = text.slice(cut).trimStart();
+  }
+  if (text) parts.push(text);
+  return parts;
+}
+
+export function ReadAloud({ text }: { text: string }) {
+  const { lang, t } = useLocale();
   const playing = useRef<HTMLAudioElement | null>(null);
   const request = useRef<AbortController | null>(null);
-  const [state,setState] = useState<"idle"|"loading"|"speaking"|"failed">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "speaking" | "failed">("idle");
   function stop() {
     request.current?.abort();
     playing.current?.pause();
@@ -27,42 +42,75 @@ export function ReadAloud({text}: {text:string}) {
     if (state === "speaking" || state === "loading") return;
     const controller = new AbortController();
     request.current = controller;
-    setState("loading");
-    try {
-      const res = await fetch("/api/speak", {method:"POST",signal:controller.signal,
-        headers:{"Content-Type":"application/json"},body:JSON.stringify({text,language:lang})});
-      if (!res.ok) throw new Error();
-      const {audioBase64, mime} = await res.json();
-      if (!audioBase64 || controller.signal.aborted) throw new Error();
-      const player = new Audio("data:"+mime+";base64,"+audioBase64);
-      playing.current = player;
-      player.onended = stop;
-      player.onerror = () => setState("failed");
-      await player.play();
-      if (!controller.signal.aborted) setState("speaking");
-    } catch {
-      if (!controller.signal.aborted) setState("failed");
+    const parts = speechParts(text);
+    async function next() {
+      if (controller.signal.aborted) return;
+      const part = parts.shift();
+      if (!part) return stop();
+      setState("loading");
+      try {
+        const res = await fetch("/api/speak", {
+          method: "POST",
+          signal: controller.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: part, language: lang }),
+        });
+        if (!res.ok) throw new Error();
+        const { audioBase64, mime } = await res.json();
+        if (!audioBase64 || controller.signal.aborted) throw new Error();
+        const player = new Audio("data:" + mime + ";base64," + audioBase64);
+        playing.current = player;
+        player.onended = next;
+        player.onerror = () => setState("failed");
+        await player.play();
+        if (!controller.signal.aborted) setState("speaking");
+      } catch {
+        if (!controller.signal.aborted) setState("failed");
+      }
     }
+    await next();
   }
-  return <button type="button" className="plain listen" onClick={play}>
-    {state==="loading"?<LoaderCircle className="spin"/>:state==="speaking"?<Square/>:<Volume2/>}
-    {state==="failed"?t("Audio unavailable · Retry","आवाज़ उपलब्ध नहीं · फिर कोशिश करें"):state==="speaking"||state==="loading"?t("Stop","रोकें"):t("Listen","सुनें")}
-  </button>;
+  return (
+    <button type="button" className="plain listen" onClick={play}>
+      {state === "loading" ? (
+        <LoaderCircle className="spin" />
+      ) : state === "speaking" ? (
+        <Square />
+      ) : (
+        <Volume2 />
+      )}
+      {state === "failed"
+        ? t("Audio unavailable · Retry", "आवाज़ उपलब्ध नहीं · फिर कोशिश करें")
+        : state === "speaking" || state === "loading"
+          ? t("Stop", "रोकें")
+          : t("Listen", "सुनें")}
+    </button>
+  );
 }
 
-export function Dictate({disabled,append,onBusy}: {disabled:boolean;append:(value:string)=>void;onBusy:(value:boolean)=>void}) {
-  const {t,lang} = useLocale();
+export function Dictate({
+  disabled,
+  append,
+  onBusy,
+}: {
+  disabled: boolean;
+  append: (value: string) => void;
+  onBusy: (value: boolean) => void;
+}) {
+  const { t, lang } = useLocale();
   const recorder = useRef<MediaRecorder | null>(null);
   const active = useRef(false);
   const audio = useRef<Blob | null>(null);
-  const [state,setState] = useState<"idle"|"starting"|"recording"|"transcribing"|"denied"|"failed">("idle");
+  const [state, setState] = useState<
+    "idle" | "starting" | "recording" | "transcribing" | "denied" | "failed"
+  >("idle");
   useEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
       if (recorder.current) {
         recorder.current.onstop = null;
-        recorder.current.stream.getTracks().forEach(track=>track.stop());
+        recorder.current.stream.getTracks().forEach((track) => track.stop());
       }
     };
   }, []);
@@ -73,12 +121,16 @@ export function Dictate({disabled,append,onBusy}: {disabled:boolean;append:(valu
     setState("transcribing");
     try {
       const form = new FormData();
-      const ext = audio.current.type.includes("mp4") ? "m4a" : audio.current.type.includes("ogg") ? "ogg" : "webm";
-      form.append("file",audio.current,"voice."+ext);
-      form.append("language",lang);
-      const res = await fetch("/api/transcribe",{method:"POST",body:form});
+      const ext = audio.current.type.includes("mp4")
+        ? "m4a"
+        : audio.current.type.includes("ogg")
+          ? "ogg"
+          : "webm";
+      form.append("file", audio.current, "voice." + ext);
+      form.append("language", lang);
+      const res = await fetch("/api/transcribe", { method: "POST", body: form });
       if (!res.ok) throw new Error();
-      const {text} = await res.json();
+      const { text } = await res.json();
       if (!text?.trim()) throw new Error();
       if (active.current) append(text.trim());
       audio.current = null;
@@ -91,7 +143,7 @@ export function Dictate({disabled,append,onBusy}: {disabled:boolean;append:(valu
   }
 
   async function record() {
-    if (state==="recording") {
+    if (state === "recording") {
       recorder.current?.stop();
       return;
     }
@@ -100,45 +152,85 @@ export function Dictate({disabled,append,onBusy}: {disabled:boolean;append:(valu
     setState("starting");
     let stream: MediaStream | undefined;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({audio:true});
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!active.current) {
-        stream.getTracks().forEach(track=>track.stop());
+        stream.getTracks().forEach((track) => track.stop());
         return;
       }
       const mic = new MediaRecorder(stream);
       recorder.current = mic;
       const chunks: Blob[] = [];
-      mic.ondataavailable = event => chunks.push(event.data);
+      mic.ondataavailable = (event) => chunks.push(event.data);
       mic.onstop = () => {
-        mic.stream.getTracks().forEach(track=>track.stop());
-        audio.current = new Blob(chunks,{type:mic.mimeType || chunks[0]?.type || "audio/webm"});
+        mic.stream.getTracks().forEach((track) => track.stop());
+        audio.current = new Blob(chunks, { type: mic.mimeType || chunks[0]?.type || "audio/webm" });
         void transcribe();
       };
       mic.start();
       setState("recording");
     } catch {
-      stream?.getTracks().forEach(track=>track.stop());
+      stream?.getTracks().forEach((track) => track.stop());
       setState("denied");
       onBusy(false);
     }
   }
-  const recording = state==="recording";
-  const waiting = state==="transcribing" || state==="starting";
-  const label = recording?t("Stop recording","रिकॉर्डिंग रोकें"):state==="transcribing"?t("Turning speech into text…","आवाज़ को लिख रहे हैं…"):state==="starting"?t("Opening microphone…","माइक चालू हो रहा है…"):t("Tap to speak","बोलने के लिए दबाएं");
-  return <div className="dictate">
-    <button type="button" className={"mic"+(recording?" recording":"")} aria-label={label} disabled={waiting||(disabled&&!recording)} onClick={record}>
-      {waiting?<LoaderCircle className="spin"/>:recording?<Square fill="currentColor"/>:<Mic/>}
-    </button>
-    <span aria-live="polite">{label}</span>
-    {recording && <button className="plain" type="button" onClick={()=>{
-      const mic = recorder.current!;
-      mic.onstop=null;
-      mic.stop();
-      mic.stream.getTracks().forEach(track=>track.stop());
-      setState("idle");
-      onBusy(false);
-    }}><X/>{t("Cancel","रद्द करें")}</button>}
-    {state==="denied" && <p role="alert">{t("Microphone unavailable. Allow microphone access or type instead.","माइक उपलब्ध नहीं है। माइक की अनुमति दें या लिखें।")}</p>}
-    {state==="failed" && <button type="button" className="plain danger" disabled={disabled} onClick={transcribe}>{t("Couldn’t transcribe. Retry","आवाज़ समझ नहीं आई। फिर कोशिश करें")}</button>}
-  </div>;
+  const recording = state === "recording";
+  const waiting = state === "transcribing" || state === "starting";
+  const label = recording
+    ? t("Stop recording", "रिकॉर्डिंग रोकें")
+    : state === "transcribing"
+      ? t("Turning speech into text…", "आवाज़ को लिख रहे हैं…")
+      : state === "starting"
+        ? t("Opening microphone…", "माइक चालू हो रहा है…")
+        : t("Tap to speak", "बोलने के लिए दबाएं");
+  return (
+    <div className="dictate">
+      <button
+        type="button"
+        className={"mic" + (recording ? " recording" : "")}
+        aria-label={label}
+        disabled={waiting || (disabled && !recording)}
+        onClick={record}
+      >
+        {waiting ? (
+          <LoaderCircle className="spin" />
+        ) : recording ? (
+          <Square fill="currentColor" />
+        ) : (
+          <Mic />
+        )}
+      </button>
+      <span aria-live="polite">{label}</span>
+      {recording && (
+        <button
+          className="plain"
+          type="button"
+          onClick={() => {
+            const mic = recorder.current!;
+            mic.onstop = null;
+            mic.stop();
+            mic.stream.getTracks().forEach((track) => track.stop());
+            setState("idle");
+            onBusy(false);
+          }}
+        >
+          <X />
+          {t("Cancel", "रद्द करें")}
+        </button>
+      )}
+      {state === "denied" && (
+        <p role="alert">
+          {t(
+            "Microphone unavailable. Allow microphone access or type instead.",
+            "माइक उपलब्ध नहीं है। माइक की अनुमति दें या लिखें।",
+          )}
+        </p>
+      )}
+      {state === "failed" && (
+        <button type="button" className="plain danger" disabled={disabled} onClick={transcribe}>
+          {t("Couldn’t transcribe. Retry", "आवाज़ समझ नहीं आई। फिर कोशिश करें")}
+        </button>
+      )}
+    </div>
+  );
 }

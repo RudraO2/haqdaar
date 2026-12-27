@@ -7,11 +7,18 @@ import { Preferences } from "@/components/shared";
 
 export const metadata: Metadata = {
   title: "Haqdaar · Road accident compensation",
-  description: "Talk or type in Hindi or English to prepare a road accident claim, check documents and track deadlines in India.",
+  description:
+    "Talk or type in Hindi or English to prepare a road accident claim, check documents and track deadlines in India.",
   icons: { apple: "/icon-192.png", icon: "/mark.svg" },
 };
 export const viewport: Viewport = { themeColor: "#fffcf5" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
-  return <html lang="en-IN"><body><Preferences>{children}</Preferences></body></html>;
+  return (
+    <html lang="en-IN">
+      <body>
+        <Preferences>{children}</Preferences>
+      </body>
+    </html>
+  );
 }

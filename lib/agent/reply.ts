@@ -1,4 +1,5 @@
 import { howToGet, missingDocuments } from "@/lib/rules/checklist";
+import { isOfficeClock } from "@/lib/rules/clocks";
 import { daysBetween, formatDate } from "@/lib/rules/dates";
 import { findNameConflicts } from "@/lib/rules/names";
 import { decideRoute } from "@/lib/rules/route";
@@ -33,6 +34,10 @@ export function plainReply(s: Session): string {
 
   if (event.type === "mark_submitted" || event.type === "fast_forward") {
     for (const clock of overdue) {
+      if (!isOfficeClock(clock.id)) {
+        lines.push(t(lang, `Reminder: ${clock.title}.`, `याद दिलाना: ${clock.title}।`));
+        continue;
+      }
       const late = daysBetween(clock.dueAt, c.now);
       lines.push(
         t(
@@ -43,7 +48,7 @@ export function plainReply(s: Session): string {
       );
     }
     if (waiting.some((d) => d.kind === "escalation")) {
-      lines.push(t(lang, "I have written a reminder letter. Please read it and approve it, then send it yourself.", "मैंने याद दिलाने वाला पत्र लिख दिया है। कृपया पढ़कर मंज़ूरी दें, फिर खुद भेजें।"));
+      lines.push(t(lang, "I have written a letter. Please read it and approve it, then send it yourself.", "मैंने पत्र लिख दिया है। कृपया पढ़कर मंज़ूरी दें, फिर खुद भेजें।"));
     }
     const next = c.clocks.find((k) => k.status === "running");
     if (!overdue.length && next) {
@@ -79,8 +84,8 @@ export function plainReply(s: Session): string {
     lines.push(
       t(
         lang,
-        `The name "${x.other.name}" does not match "${x.reference.name}". I have a same-person declaration for this.`,
-        `"${x.other.name}" नाम "${x.reference.name}" से मेल नहीं खाता। इसके लिए 'एक ही व्यक्ति' घोषणा पत्र है।`,
+        `The name "${x.name}" does not match "${x.reference.name}" on the ID.`,
+        `"${x.name}" नाम पहचान पत्र के "${x.reference.name}" से मेल नहीं खाता।`,
       ),
     );
   }

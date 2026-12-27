@@ -1,7 +1,7 @@
 import type { CaseDocument, CaseFile, Clock, DocType, GeneratedDoc } from "@/lib/types";
-import { missingDocuments, requirements } from "./checklist";
+import { joinNames, missingDocuments, requirements } from "./checklist";
 import { daysBetween, formatDate } from "./dates";
-import { findNameConflicts } from "./names";
+import { findNameConflicts, usableDocuments } from "./names";
 import { GI_COUNCIL, HIT_AND_RUN_AMOUNT, NO_FAULT_AMOUNT } from "./scheme";
 import { docName, rupees, t } from "./text";
 
@@ -13,8 +13,13 @@ const BLANK = "____________";
 
 type Draft = Omit<GeneratedDoc, "approved">;
 
-function field(documents: CaseDocument[], key: string, ...types: DocType[]): string | undefined {
+/** A value the readers disagreed on is treated as unread until the family confirms it. */
+const isDoubtful = (c: CaseFile, type: DocType, key: string) => c.issues.some((i) => i.id === `check:${type}:${key}`);
+
+function field(c: CaseFile, key: string, ...types: DocType[]): string | undefined {
+  const documents = usableDocuments(c.facts, c.documents);
   for (const type of types) {
+    if (isDoubtful(c, type, key)) continue;
     const value = documents.find((d) => d.type === type)?.fields[key];
     if (value) return value;
   }
@@ -22,49 +27,51 @@ function field(documents: CaseDocument[], key: string, ...types: DocType[]): str
 }
 
 function values(c: CaseFile) {
-  const { facts, documents: d, language: lang } = c;
+  const { facts, language: lang } = c;
   const victimDocs: DocType[] = ["victim_id", "fir", "post_mortem", "death_certificate", "injury_report", "discharge_summary"];
   const own = facts.relation === "self";
   const claimantDocs: DocType[] = own ? ["victim_id"] : ["claimant_id"];
-  const place = [facts.accidentPlace, facts.district, facts.state].filter(Boolean).join(", ");
+  const place = [facts.accidentPlace, facts.district, facts.state]
+    .filter((part, i, all): part is string => Boolean(part) && !all.slice(0, i).some((p) => p?.includes(part as string)))
+    .join(", ");
   return {
     lang,
     own,
     death: facts.severity === "death",
-    victim: field(d, "name", "victim_id") ?? field(d, "victimName", ...victimDocs) ?? facts.victimName ?? BLANK,
-    victimParent: field(d, "parentOrSpouse", ...victimDocs) ?? BLANK,
-    victimAddress: field(d, "address", ...victimDocs) ?? BLANK,
-    victimBirth: field(d, "dateOfBirth", "victim_id") ?? BLANK,
-    victimGender: field(d, "gender", ...victimDocs) ?? BLANK,
-    claimant: field(d, "name", ...claimantDocs) ?? facts.claimantName ?? BLANK,
-    claimantParent: field(d, "parentOrSpouse", ...claimantDocs) ?? BLANK,
-    claimantAddress: field(d, "address", ...claimantDocs) ?? BLANK,
-    claimantAadhaar: field(d, "idNumber", ...claimantDocs)?.startsWith("XXXX")
-      ? `${field(d, "idNumber", ...claimantDocs)} ${t(lang, "(write the full number by hand)", "(पूरा नंबर हाथ से लिखें)")}`
+    victim: field(c, "name", "victim_id") ?? field(c, "victimName", ...victimDocs) ?? facts.victimName ?? BLANK,
+    victimParent: field(c, "parentOrSpouse", ...victimDocs) ?? BLANK,
+    victimAddress: field(c, "address", ...victimDocs) ?? BLANK,
+    victimBirth: field(c, "dateOfBirth", "victim_id") ?? BLANK,
+    victimGender: field(c, "gender", ...victimDocs) ?? BLANK,
+    claimant: field(c, "name", ...claimantDocs) ?? facts.claimantName ?? BLANK,
+    claimantParent: field(c, "parentOrSpouse", ...claimantDocs) ?? BLANK,
+    claimantAddress: field(c, "address", ...claimantDocs) ?? BLANK,
+    claimantAadhaar: field(c, "idNumber", ...claimantDocs)?.startsWith("XXXX")
+      ? `${field(c, "idNumber", ...claimantDocs)} ${t(lang, "(write the full number by hand)", "(पूरा नंबर हाथ से लिखें)")}`
       : BLANK,
     relation: own ? t(lang, "Self", "स्वयं") : (facts.relation ?? BLANK),
-    bank: field(d, "bankName", "bank_passbook") ?? BLANK,
-    account: field(d, "accountNumber", "bank_passbook")
-      ? `${field(d, "accountNumber", "bank_passbook")} ${t(lang, "(write the full number by hand)", "(पूरा नंबर हाथ से लिखें)")}`
+    bank: field(c, "bankName", "bank_passbook") ?? BLANK,
+    account: field(c, "accountNumber", "bank_passbook")
+      ? `${field(c, "accountNumber", "bank_passbook")} ${t(lang, "(write the full number by hand)", "(पूरा नंबर हाथ से लिखें)")}`
       : BLANK,
-    ifsc: field(d, "ifsc", "bank_passbook") ?? BLANK,
+    ifsc: field(c, "ifsc", "bank_passbook") ?? BLANK,
     accidentDate: formatDate(facts.accidentDate, lang) || BLANK,
-    accidentTime: field(d, "accidentTime", "fir") ?? BLANK,
+    accidentTime: field(c, "accidentTime", "fir") ?? BLANK,
     place: place || BLANK,
     district: facts.district ?? BLANK,
-    station: field(d, "policeStation", "fir") ?? BLANK,
-    fir: facts.firNumber ?? field(d, "firNumber", "fir") ?? BLANK,
-    firDate: field(d, "firDate", "fir") ?? BLANK,
-    hospital: field(d, "hospital", "post_mortem", "injury_report", "discharge_summary", "hospital_bill", "death_certificate") ?? BLANK,
-    injury: field(d, "injuries", "post_mortem", "injury_report", "discharge_summary") ?? BLANK,
-    vehicle: field(d, "vehicleNumber", "fir") ?? BLANK,
-    insurer: field(d, "insurer", "fir") ?? BLANK,
-    bill: field(d, "totalAmount", "hospital_bill"),
+    station: field(c, "policeStation", "fir") ?? BLANK,
+    fir: field(c, "firNumber", "fir") ?? facts.firNumber ?? BLANK,
+    firDate: field(c, "firDate", "fir") ?? BLANK,
+    hospital: field(c, "hospital", "post_mortem", "injury_report", "discharge_summary", "hospital_bill", "death_certificate") ?? BLANK,
+    injury: field(c, "injuries", "post_mortem", "injury_report", "discharge_summary") ?? BLANK,
+    vehicle: field(c, "vehicleNumber", "fir") ?? BLANK,
+    insurer: field(c, "insurer", "fir") ?? BLANK,
+    bill: field(c, "totalAmount", "hospital_bill"),
     today: formatDate(c.now, lang),
   };
 }
 
-const has = (c: CaseFile, type: DocType) => c.documents.some((d) => d.type === type);
+const has = (c: CaseFile, type: DocType) => usableDocuments(c.facts, c.documents).some((d) => d.type === type);
 
 function attachLine(c: CaseFile, type: DocType): string {
   return `${has(c, type) ? "[x]" : "[ ]"} ${docName(type, c.language)}`;
@@ -316,8 +323,11 @@ export function samePersonDeclaration(c: CaseFile): Draft | undefined {
   const people = (["victim", "claimant"] as const).flatMap((person) => {
     const own = conflicts.filter((x) => x.person === person);
     if (!own.length) return [];
-    const where = (x: (typeof own)[number]["other"]) => (x.where === "family" ? "" : ` (${docName(x.where, lang)})`);
-    const all = [own[0].reference, ...own.map((x) => x.other)].map((x) => `"${x.name}"${where(x)}`);
+    const { reference } = own[0];
+    const all = [
+      `"${reference.name}" (${docName(reference.where as DocType, lang)})`,
+      ...own.map((x) => `"${x.name}" (${joinNames(x.where, lang)})`),
+    ];
     return [
       t(
         lang,
@@ -345,27 +355,64 @@ export function samePersonDeclaration(c: CaseFile): Draft | undefined {
   };
 }
 
-/** Reminder for a step that has passed its date. */
-export function escalationLetter(c: CaseFile, clock: Clock): Draft {
+const LETTER = /^escalation:([a-z_]+):(\d):(\d{4}-\d{2}-\d{2})$/;
+
+/** Days to wait after the first letter before writing to the state body. Our own pacing, not a legal limit. */
+const SECOND_LETTER_AFTER_DAYS = 15;
+
+export interface EscalationStep {
+  level: 1 | 2;
+  id: string;
+  /** An older letter that this one replaces, because it was never approved. */
+  replaces?: string;
+}
+
+/** Which letter a late step needs today, if any. */
+export function nextEscalation(c: CaseFile, clock: Clock): EscalationStep | undefined {
+  if (clock.status !== "overdue" || clock.id === "file_petition") return undefined;
+  const letters = c.drafts.flatMap((d) => {
+    const [, clockId, level, date] = d.id.match(LETTER) ?? [];
+    return clockId === clock.id ? [{ draft: d, level: Number(level), date }] : [];
+  });
+  const id = (level: 1 | 2) => `escalation:${clock.id}:${level}:${c.now}`;
+  const last = letters.at(-1);
+  if (!last) return { level: 1, id: id(1) };
+  if (last.date === c.now) return undefined;
+  if (!last.draft.approved) return { level: last.level as 1 | 2, id: id(last.level as 1 | 2), replaces: last.draft.id };
+  const waited = daysBetween(last.date, c.now) >= SECOND_LETTER_AFTER_DAYS;
+  const canGoUp = clock.id === "enquiry" || clock.id === "sanction";
+  return last.level === 1 && waited && canGoUp ? { level: 2, id: id(2) } : undefined;
+}
+
+/** Letter about a step that has passed its date. */
+export function escalationLetter(c: CaseFile, clock: Clock, step: EscalationStep): Draft {
   const v = values(c);
   const { lang } = v;
   const late = daysBetween(clock.dueAt, c.now);
   const due = formatDate(clock.dueAt, lang);
   const filed = formatDate(c.submittedAt, lang) || BLANK;
-  const to: Record<string, string> = {
-    enquiry: t(
-      lang,
-      `The Claims Settlement Commissioner (District Magistrate / Collector)\nDistrict ${v.district}\n\nCopy to: Member-Secretary, District Road Safety Committee`,
-      `दावा निपटान आयुक्त (ज़िला मजिस्ट्रेट / कलेक्टर)\nज़िला ${v.district}\n\nप्रतिलिपि: सदस्य सचिव, ज़िला सड़क सुरक्षा समिति`,
-    ),
-    sanction: t(
-      lang,
-      `The Claims Settlement Commissioner (District Magistrate / Collector)\nDistrict ${v.district}\n\nCopy to: Member-Secretary, District Road Safety Committee; State Road Safety Council`,
-      `दावा निपटान आयुक्त (ज़िला मजिस्ट्रेट / कलेक्टर)\nज़िला ${v.district}\n\nप्रतिलिपि: सदस्य सचिव, ज़िला सड़क सुरक्षा समिति; राज्य सड़क सुरक्षा परिषद`,
-    ),
-    payment: t(lang, `General Insurance Council\nEmail: ${GI_COUNCIL.email}\nPhone: ${GI_COUNCIL.phone}`, `जनरल इंश्योरेंस काउंसिल\nईमेल: ${GI_COUNCIL.email}\nफोन: ${GI_COUNCIL.phone}`),
-    tribunal_follow_up: t(lang, `The Registrar\nMotor Accident Claims Tribunal, ${v.district}`, `रजिस्ट्रार\nमोटर दुर्घटना दावा अधिकरण, ${v.district}`),
-  };
+  const second = step.level === 2;
+  const tribunal = clock.id === "tribunal_follow_up";
+
+  const commissioner = t(
+    lang,
+    `The Claims Settlement Commissioner (District Magistrate / Collector)\nDistrict ${v.district}\n\nCopy to: Member-Secretary, District Road Safety Committee`,
+    `दावा निपटान आयुक्त (ज़िला मजिस्ट्रेट / कलेक्टर)\nज़िला ${v.district}\n\nप्रतिलिपि: सदस्य सचिव, ज़िला सड़क सुरक्षा समिति`,
+  );
+  const state = t(
+    lang,
+    `The State Road Safety Council\n${c.facts.state ?? BLANK}\n\nCopy to: Claims Settlement Commissioner, District ${v.district}`,
+    `राज्य सड़क सुरक्षा परिषद\n${c.facts.state ?? BLANK}\n\nप्रतिलिपि: दावा निपटान आयुक्त, ज़िला ${v.district}`,
+  );
+  const to =
+    clock.id === "payment"
+      ? t(lang, `General Insurance Council\nEmail: ${GI_COUNCIL.email}\nPhone: ${GI_COUNCIL.phone}`, `जनरल इंश्योरेंस काउंसिल\nईमेल: ${GI_COUNCIL.email}\nफोन: ${GI_COUNCIL.phone}`)
+      : tribunal
+        ? t(lang, `The Registrar\nMotor Accident Claims Tribunal, ${v.district}`, `रजिस्ट्रार\nमोटर दुर्घटना दावा अधिकरण, ${v.district}`)
+        : second
+          ? state
+          : commissioner;
+
   const ask: Record<string, string> = {
     enquiry: t(
       lang,
@@ -374,8 +421,8 @@ export function escalationLetter(c: CaseFile, clock: Clock): Draft {
     ),
     sanction: t(
       lang,
-      `The sanction order was due, as far as possible, within 15 days of the enquiry report, by ${due}. It is ${late} day(s) late. Please issue the order in Form III, or give me the reason for the delay in writing.`,
-      `जाँच रिपोर्ट मिलने के 15 दिन के अंदर, जहाँ तक संभव हो, यानी ${due} तक मंज़ूरी का आदेश आना था। इसमें ${late} दिन की देरी हो चुकी है। कृपया फॉर्म III में आदेश जारी करें, या देरी का कारण लिखकर दें।`,
+      `The sanction order was due, as far as possible, within 15 days of the enquiry report (paragraph 22(1) of the scheme), by ${due}. It is ${late} day(s) late. Please issue the order in Form III, or give me the reason for the delay in writing.`,
+      `योजना के पैरा 22(1) के अनुसार जाँच रिपोर्ट मिलने के 15 दिन के अंदर, जहाँ तक संभव हो, यानी ${due} तक मंज़ूरी का आदेश आना था। इसमें ${late} दिन की देरी हो चुकी है। कृपया फॉर्म III में आदेश जारी करें, या देरी का कारण लिखकर दें।`,
     ),
     payment: t(
       lang,
@@ -388,16 +435,29 @@ export function escalationLetter(c: CaseFile, clock: Clock): Draft {
       "कृपया मेरी दावा याचिका का केस नंबर और अगली सुनवाई की तारीख बताएँ।",
     ),
   };
+  const secondAsk = t(
+    lang,
+    `I have already written to the Claims Settlement Commissioner. This step was due by ${due} and is ${late} day(s) late. Paragraph 13A of the scheme lets the State Road Safety Council review the figures on pending claims and issue directions to district authorities. Please direct the district to finish this step and tell me the date.`,
+    `मैं दावा निपटान आयुक्त को पहले ही लिख चुका/चुकी हूँ। यह चरण ${due} तक पूरा होना था और इसमें ${late} दिन की देरी है। योजना का पैरा 13A राज्य सड़क सुरक्षा परिषद को बाकी दावों के आँकड़ों की समीक्षा करने और ज़िला अधिकारियों को निर्देश देने का अधिकार देता है। कृपया ज़िले को यह चरण पूरा करने का निर्देश दें और तारीख बताएँ।`,
+  );
+  const title = tribunal
+    ? t(lang, "Letter asking for the case number and hearing date", "केस नंबर और सुनवाई की तारीख पूछने का पत्र")
+    : second
+      ? t(lang, `Second letter, to the State Road Safety Council: ${clock.title}`, `दूसरा पत्र, राज्य सड़क सुरक्षा परिषद को: ${clock.title}`)
+      : t(lang, `Reminder letter: ${clock.title}`, `याद दिलाने वाला पत्र: ${clock.title}`);
+  const subject = tribunal
+    ? t(lang, `Case number and next hearing date, claim of ${v.victim}, FIR ${v.fir}`, `केस नंबर और अगली सुनवाई की तारीख, ${v.victim} का दावा, एफआईआर ${v.fir}`)
+    : t(lang, `Delay in the claim of ${v.victim}, FIR ${v.fir}, submitted on ${filed}`, `${v.victim} के दावे में देरी, एफआईआर ${v.fir}, जमा करने की तारीख ${filed}`);
   return {
-    id: `escalation_${clock.id}`,
+    id: step.id,
     kind: "escalation",
-    title: t(lang, `Reminder letter: ${clock.title}`, `याद दिलाने वाला पत्र: ${clock.title}`),
+    title,
     body: [
       `${t(lang, "To", "सेवा में")},`,
-      to[clock.id] ?? clock.owner,
+      to,
       "",
       `${t(lang, "Date", "तारीख")}: ${v.today}`,
-      `${t(lang, "Subject", "विषय")}: ${t(lang, `Delay in the claim of ${v.victim}, FIR ${v.fir}, submitted on ${filed}`, `${v.victim} के दावे में देरी, एफआईआर ${v.fir}, जमा करने की तारीख ${filed}`)}`,
+      `${t(lang, "Subject", "विषय")}: ${subject}`,
       "",
       `${t(lang, "Sir / Madam", "महोदय / महोदया")},`,
       "",
@@ -407,7 +467,7 @@ export function escalationLetter(c: CaseFile, clock: Clock): Draft {
         `मैंने ${filed} को ${v.victim} के लिए मुआवज़े का दावा जमा किया। दुर्घटना ${v.accidentDate} को ${v.place} में हुई थी।`,
       ),
       "",
-      ask[clock.id] ?? "",
+      second ? secondAsk : (ask[clock.id] ?? ""),
       "",
       v.own ? v.victim : v.claimant,
       `${t(lang, "Application number", "आवेदन संख्या")}: ${BLANK}    ${t(lang, "Mobile", "मोबाइल")}: ${BLANK}    ${t(lang, "Signature", "हस्ताक्षर")}: ${BLANK}`,

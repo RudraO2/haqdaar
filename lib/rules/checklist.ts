@@ -1,5 +1,6 @@
 import type { CaseDocument, CaseFacts, DocType, Issue, Lang, Route } from "@/lib/types";
-import { findNameConflicts, type NameConflict } from "./names";
+import { formatDate, parseDate } from "./dates";
+import { findNameConflicts, papersOfSomeoneElse, usableDocuments } from "./names";
 import { docName, t } from "./text";
 
 export interface Requirement {
@@ -28,7 +29,7 @@ export function requirements(route: Route, facts: CaseFacts): Requirement[] {
 }
 
 export function missingDocuments(route: Route, facts: CaseFacts, documents: CaseDocument[]): DocType[] {
-  const have = new Set(documents.map((d) => d.type));
+  const have = new Set(usableDocuments(facts, documents).map((d) => d.type));
   return requirements(route, facts)
     .filter((r) => r.required && !have.has(r.type) && !r.or?.some((o) => have.has(o)))
     .map((r) => r.type);
@@ -37,7 +38,7 @@ export function missingDocuments(route: Route, facts: CaseFacts, documents: Case
 /** How a family gets each paper, in plain words. */
 export function howToGet(type: DocType, lang: Lang): string {
   const text: Record<DocType, [string, string]> = {
-    fir: ["Ask the police station that recorded the accident for a copy of the FIR.", "जिस थाने में दुर्घटना दर्ज हुई, वहाँ से एफआईआर की कॉपी माँगें।"],
+    fir: ["Ask the police station that recorded the accident for a copy of the FIR. The copy is free for the victim and for the person who reported it.", "जिस थाने में दुर्घटना दर्ज हुई, वहाँ से एफआईआर की कॉपी माँगें। पीड़ित और रिपोर्ट लिखवाने वाले के लिए यह कॉपी मुफ़्त है।"],
     post_mortem: ["Ask the investigating officer or the hospital that did the post-mortem for a copy. I can write the request letter.", "जाँच अधिकारी या पोस्टमार्टम करने वाले अस्पताल से कॉपी माँगें। मैं इसके लिए पत्र लिख सकता हूँ।"],
     death_certificate: ["Get it from the municipal office, gram panchayat or hospital where the death was registered.", "जहाँ मृत्यु दर्ज हुई, उस नगर निगम, ग्राम पंचायत या अस्पताल से लें।"],
     injury_report: ["Ask the hospital emergency department for the injury report (MLC) from the day of admission. I can write the request letter.", "अस्पताल के इमरजेंसी विभाग से भर्ती के दिन की चोट की रिपोर्ट (एमएलसी) माँगें। मैं इसके लिए पत्र लिख सकता हूँ।"],
@@ -69,7 +70,7 @@ export function completenessIssues(route: Route, facts: CaseFacts, documents: Ca
   const papers: Issue[] = missingDocuments(route, facts, documents).map((type) => ({
     id: `missing:${type}`,
     severity: "blocker",
-    title: t(lang, `${docName(type, lang)} is missing`, `${docName(type, lang)} नहीं मिली`),
+    title: t(lang, `${docName(type, lang)} is missing`, `अभी बाकी: ${docName(type, lang)}`),
     fix: howToGet(type, lang),
   }));
   const details: Issue[] = missingFacts(facts, lang).map(({ key, label }) => ({
@@ -81,33 +82,103 @@ export function completenessIssues(route: Route, facts: CaseFacts, documents: Ca
   return [...papers, ...details];
 }
 
-function place(where: NameConflict["other"]["where"], lang: Lang): string {
-  return where === "family" ? t(lang, "what you told me", "आपकी बताई जानकारी") : docName(where, lang);
+export function joinNames(types: DocType[], lang: Lang): string {
+  const names = types.map((type) => docName(type, lang));
+  if (names.length < 2) return names.join("");
+  return `${names.slice(0, -1).join(", ")} ${t(lang, "and", "और")} ${names.at(-1)}`;
 }
 
 export function nameIssues(facts: CaseFacts, documents: CaseDocument[], lang: Lang): Issue[] {
-  return findNameConflicts(facts, documents).map((conflict) => {
-    const { reference, other, verdict } = conflict;
-    const bank = other.where === "bank_passbook";
+  const wrongPaper: Issue[] = papersOfSomeoneElse(facts, documents).map((seen) => {
+    const paper = docName(seen.where as DocType, lang);
+    const said = seen.person === "victim" ? facts.victimName : facts.claimantName;
     return {
-      id: `name:${other.where}`,
-      severity: verdict === "mismatch" ? "blocker" : "warning",
+      id: `name:other:${seen.where}`,
+      severity: "blocker",
+      title: t(lang, `The ${paper} names "${seen.name}", but you told me "${said}"`, `${paper} पर "${seen.name}" लिखा है, पर आपने "${said}" बताया था`),
+      fix: t(
+        lang,
+        "This may be a paper from another case. Check it and send the right photo. If it is the same person, tell me.",
+        "हो सकता है यह किसी और मामले का कागज़ हो। देखकर सही फोटो भेजें। अगर यह वही व्यक्ति है, तो मुझे बताएँ।",
+      ),
+    };
+  });
+  const spelling = findNameConflicts(facts, documents).map((conflict): Issue => {
+    const { reference, name, where, verdict } = conflict;
+    const bank = where.includes("bank_passbook");
+    const first = docName(reference.where as DocType, lang);
+    return {
+      id: `name:${where[0]}`,
+      severity: verdict === "mismatch" || bank ? "blocker" : "warning",
       title: t(
         lang,
-        `Names do not match: "${reference.name}" on the ${place(reference.where, lang)}, "${other.name}" on the ${place(other.where, lang)}`,
-        `नाम मेल नहीं खाते: ${place(reference.where, lang)} पर "${reference.name}", ${place(other.where, lang)} पर "${other.name}"`,
+        `Names do not match: "${reference.name}" on the ${first}, "${name}" on the ${joinNames(where, lang)}`,
+        `नाम मेल नहीं खाते: ${first} पर "${reference.name}", ${joinNames(where, lang)} पर "${name}"`,
       ),
       fix: bank
         ? t(
             lang,
-            "Ask the bank to correct the name, or attach a same-person declaration signed before a notary. I have a draft ready to prepare. Money can bounce if the names differ.",
-            "बैंक से नाम ठीक करवाएँ, या नोटरी के सामने साइन किया हुआ 'एक ही व्यक्ति' घोषणा पत्र लगाएँ। मैं इसका ड्राफ्ट बना सकता हूँ। नाम अलग होने पर पैसा वापस लौट सकता है।",
+            "Ask the bank to correct the name, or attach a same-person declaration signed before a notary. The payment can fail if the names differ.",
+            "बैंक से नाम ठीक करवाएँ, या नोटरी के सामने साइन किया हुआ 'एक ही व्यक्ति' घोषणा पत्र लगाएँ। नाम अलग होने पर भुगतान अटक सकता है।",
           )
         : t(
             lang,
-            "Attach a same-person declaration signed before a notary, or ask the issuing office to correct the name. I can prepare the draft.",
-            "नोटरी के सामने साइन किया हुआ 'एक ही व्यक्ति' घोषणा पत्र लगाएँ, या जारी करने वाले कार्यालय से नाम ठीक करवाएँ। मैं ड्राफ्ट बना सकता हूँ।",
+            "The office may question this. Attach a same-person declaration signed before a notary, or ask the issuing office to correct the name.",
+            "कार्यालय इस पर सवाल कर सकता है। नोटरी के सामने साइन किया हुआ 'एक ही व्यक्ति' घोषणा पत्र लगाएँ, या जारी करने वाले कार्यालय से नाम ठीक करवाएँ।",
           ),
     };
   });
+  return [...wrongPaper, ...spelling];
+}
+
+/** The FIR and the family give different accident dates. Offices go by the FIR. */
+export function dateIssues(facts: CaseFacts, documents: CaseDocument[], lang: Lang): Issue[] {
+  const onFir = parseDate(usableDocuments(facts, documents).find((d) => d.type === "fir")?.fields.accidentDate);
+  if (!onFir || !facts.accidentDate || onFir === facts.accidentDate) return [];
+  return [
+    {
+      id: "date:fir",
+      severity: "blocker",
+      title: t(
+        lang,
+        `The FIR says ${formatDate(onFir, lang)}, but you told me ${formatDate(facts.accidentDate, lang)}`,
+        `एफआईआर में ${formatDate(onFir, lang)} है, पर आपने ${formatDate(facts.accidentDate, lang)} बताया था`,
+      ),
+      fix: t(
+        lang,
+        "Tell me which date is right. If the FIR is wrong, ask the police station to correct it before you hand in the claim.",
+        "मुझे बताएँ कौन सी तारीख सही है। अगर एफआईआर गलत है, तो दावा जमा करने से पहले थाने से ठीक करवाएँ।",
+      ),
+    },
+  ];
+}
+
+const FIELD_NAMES: Record<string, [string, string]> = {
+  firNumber: ["FIR number", "एफआईआर नंबर"],
+  accidentDate: ["accident date", "दुर्घटना की तारीख"],
+  dateOfDeath: ["date of death", "मृत्यु की तारीख"],
+  victimName: ["victim's name", "पीड़ित का नाम"],
+  name: ["name", "नाम"],
+  accountHolder: ["account holder's name", "खाताधारक का नाम"],
+  accountNumber: ["account number", "खाता नंबर"],
+  ifsc: ["IFSC", "IFSC"],
+  vehicleNumber: ["vehicle number", "गाड़ी का नंबर"],
+  idNumber: ["ID number", "पहचान पत्र का नंबर"],
+  totalAmount: ["total amount", "कुल राशि"],
+};
+
+/** Two readers saw different text. The form stays blank until the family confirms. */
+export function doubtIssue(type: DocType, key: string, readings: [string, string], lang: Lang): Issue {
+  const label = t(lang, ...(FIELD_NAMES[key] ?? [key, key]));
+  const [a, b] = /date/i.test(key) ? readings.map((r) => formatDate(parseDate(r), lang) || r) : readings;
+  return {
+    id: `check:${type}:${key}`,
+    severity: "blocker",
+    title: t(lang, `Check the ${label} on the ${docName(type, lang)}: "${a}" or "${b}"?`, `${docName(type, lang)} पर ${label} देखें: "${a}" या "${b}"?`),
+    fix: t(
+      lang,
+      "I could not read this with certainty. Look at the paper and type the right one here. I will leave it blank on the form until then.",
+      "मैं इसे पक्का नहीं पढ़ पाया। कागज़ देखकर सही लिखें। तब तक मैं फॉर्म में यह जगह खाली छोड़ूँगा।",
+    ),
+  };
 }

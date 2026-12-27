@@ -13,9 +13,10 @@ export function extractFacts(message: string, now: string): Partial<Record<keyof
   const facts: Partial<Record<keyof CaseFacts, unknown>> = {};
 
   const relation = text.match(/\bmy (husband|wife|son|daughter|father|mother|brother|sister|uncle|aunt)\b/i);
-  const claimant = text.match(new RegExp(`(?:my name is|I am|I'm) ${NAME}`)) ?? text.match(new RegExp(`मेरा नाम ${HINDI_NAME} (?:है|हूँ|हूं)`));
+  const claimant =
+    text.match(new RegExp(`(?:[Mm]y name is|I am|I'm)(?: (?:his|her|the|their) [a-z]+,?)? ${NAME}`)) ?? text.match(new RegExp(`मेरा नाम ${HINDI_NAME} (?:है|हूँ|हूं)`));
   const victim =
-    text.match(new RegExp(`\\bmy (?:husband|wife|son|daughter|father|mother|brother|sister|uncle|aunt),? ${NAME}`)) ??
+    text.match(new RegExp(`\\b[Mm]y (?:husband|wife|son|daughter|father|mother|brother|sister|uncle|aunt),? ${NAME}`)) ??
     text.match(new RegExp(`मेरे (?:पति|पिता|भाई|बेटे|चाचा) ${HINDI_NAME} (?:की|को|का|कल|आज)`)) ??
     text.match(new RegExp(`मेरी (?:पत्नी|माँ|बहन|बेटी) ${HINDI_NAME} (?:की|को|का|कल|आज)`));
   if (claimant) facts.claimantName = claimant[1];

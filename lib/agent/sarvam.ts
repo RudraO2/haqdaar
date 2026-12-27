@@ -22,9 +22,11 @@ export interface ToolSpec {
 }
 
 export class SarvamError extends Error {
-  constructor(message: string, readonly status: number) {
+  readonly status: number;
+  constructor(message: string, status: number) {
     super(message);
     this.name = "SarvamError";
+    this.status = status;
   }
   /** Trying another model will not help: no key, no credit, or the caller left. */
   get fatal(): boolean {
@@ -51,11 +53,12 @@ const planners = () =>
     { model: "gemma4", effort: "none" },
   ]);
 
+/** The first two read every photo side by side. Each misreads different things, so a clash is a warning. */
 const readers = () =>
   choices("HAQDAAR_VISION_MODEL", [
     { model: "gemma4", effort: "none" },
-    { model: "qwen38-27b", effort: "none" },
     { model: "deepseekv4.1-flash-1214", effort: "none" },
+    { model: "qwen38-27b", effort: "none" },
   ]);
 
 async function call(path: string, init: RequestInit, timeoutMs: number, signal?: AbortSignal): Promise<Response> {
@@ -141,16 +144,22 @@ export function plan(messages: ChatMessage[], tools: ToolSpec[], signal?: AbortS
   return chat(planners(), { messages, tools, maxTokens: 3000, timeoutMs: 20_000, signal });
 }
 
-export async function readImage(prompt: string, dataUrl: string, signal?: AbortSignal): Promise<string> {
-  const reply = await chat(readers(), {
+/** Two answers to the same photo. The second is missing when that model is slow or down. */
+export async function readImageTwice(prompt: string, dataUrl: string, signal?: AbortSignal): Promise<[string, string | undefined]> {
+  const [first, second, ...rest] = readers();
+  const options = (timeoutMs: number): ChatOptions => ({
     messages: [
       { role: "user", content: [{ type: "image_url", image_url: { url: dataUrl } }, { type: "text", text: prompt }] },
     ],
     maxTokens: 1500,
-    timeoutMs: 25_000,
+    timeoutMs,
     signal,
   });
-  return reply.content;
+  const [a, b] = await Promise.allSettled([chatOnce(first, options(20_000)), chatOnce(second, options(9_000))]);
+  if (a.status === "fulfilled") return [a.value.content, b.status === "fulfilled" ? b.value.content : undefined];
+  if (b.status === "fulfilled") return [b.value.content, undefined];
+  if (a.reason instanceof SarvamError && a.reason.fatal) throw a.reason;
+  return [(await chat(rest, options(20_000))).content, undefined];
 }
 
 /** Up to 30 seconds of audio per request. */

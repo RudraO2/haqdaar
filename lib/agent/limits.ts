@@ -6,8 +6,12 @@ export const MAX_SPEAK_BODY = 16_000;
 type Bucket = "agent" | "transcribe" | "speak";
 
 const WINDOW_MS = 10 * 60_000;
-const PER_IP: Record<Bucket, number> = { agent: 60, transcribe: 30, speak: 40 };
-const ALL_CALLERS: Record<Bucket, number> = { agent: 400, transcribe: 150, speak: 200 };
+
+/** Calls to the agent per address in ten minutes. One full sample case takes about 12. */
+const base = () => Number(process.env.HAQDAAR_CALLS_PER_IP) || 100;
+const SHARE: Record<Bucket, number> = { agent: 1, transcribe: 0.4, speak: 0.6 };
+/** Everyone together may use this many times the limit of one address. */
+const ALL_CALLERS = 4;
 
 const hits = new Map<string, { count: number; resetAt: number }>();
 
@@ -26,7 +30,8 @@ export function limited(request: Request, bucket: Bucket): Response | undefined 
   const now = Date.now();
   if (hits.size > 5_000) for (const [key, entry] of hits) if (entry.resetAt <= now) hits.delete(key);
   const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || request.headers.get("x-real-ip") || "local";
-  const wait = take(`${bucket}:${ip}`, PER_IP[bucket], now) || take(`${bucket}:*`, ALL_CALLERS[bucket], now);
+  const limit = Math.ceil(base() * SHARE[bucket]);
+  const wait = take(`${bucket}:${ip}`, limit, now) || take(`${bucket}:*`, limit * ALL_CALLERS, now);
   if (!wait) return undefined;
   return Response.json({ error: "Too many requests. Please wait a few minutes." }, { status: 429, headers: { "retry-after": String(wait) } });
 }

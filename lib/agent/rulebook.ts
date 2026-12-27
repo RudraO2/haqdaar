@@ -54,6 +54,11 @@ const RULES = {
     hi: `PM RAHAT: किसी भी सड़क पर दुर्घटना से 7 दिन तक, हर पीड़ित को ${rupees(RAHAT.cap)} तक का कैशलेस इलाज। पुलिस को 24 घंटे में (जान का खतरा हो तो 48 घंटे में) पुष्टि करनी होती है। नज़दीकी सूचीबद्ध अस्पताल के लिए 112 डायल करें।`,
     basis: BASIS.rahat,
   },
+  fir_copy: {
+    en: "The victim and the person who reported the accident are entitled to a free copy of the FIR.",
+    hi: "पीड़ित और रिपोर्ट लिखवाने वाले को एफआईआर की कॉपी मुफ़्त पाने का अधिकार है।",
+    basis: BASIS.firCopy,
+  },
   gi_council_contact: {
     en: `GI Council hit-and-run desk: ${GI_COUNCIL.email}, ${GI_COUNCIL.phone}.`,
     hi: `जीआई काउंसिल हिट एंड रन डेस्क: ${GI_COUNCIL.email}, ${GI_COUNCIL.phone}।`,

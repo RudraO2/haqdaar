@@ -9,6 +9,9 @@ type ChainId = (typeof CHAIN)[number];
 
 const isChain = (id: string): id is ChainId => (CHAIN as readonly string[]).includes(id);
 
+/** True when an office has a legal time limit here. The other clocks are the family's own dates. */
+export const isOfficeClock = isChain;
+
 function dueFrom(id: ChainId, start: string): string {
   if (id === "enquiry") return addMonths(start, OFFICE_TIME.enquiryMonths);
   return addDays(start, id === "sanction" ? OFFICE_TIME.sanctionDays : OFFICE_TIME.paymentDays);
