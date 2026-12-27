@@ -8,7 +8,7 @@ import { addMonths, parseDate } from "@/lib/rules/dates";
 import { escalationLetter, formDrafts, nextEscalation, requestLetter } from "@/lib/rules/drafts";
 import { maskAadhaar, maskAccount } from "@/lib/rules/mask";
 import { computePayable } from "@/lib/rules/money";
-import { compareNames, findNameConflicts, usableDocuments } from "@/lib/rules/names";
+import { isOnlyRelation, compareNames, findNameConflicts, usableDocuments } from "@/lib/rules/names";
 import { decideRoute } from "@/lib/rules/route";
 
 const doc = (type: DocType, fields: Record<string, string> = {}): CaseDocument => ({ id: type, type, fileName: `${type}.png`, fields, addedAt: "2026-12-27" });
@@ -181,6 +181,17 @@ describe("letters", () => {
     assert.match(formI.body, /____/);
     assert.match(formI.body, /XXXX XXXX 2608/);
     assert.match(formIV.body, /section 163/);
+  });
+  test("a vehicle found after the claim was handed in adds a letter to the first office", () => {
+    const found: CaseFile = { ...file, route: "mact", facts: { ...file.facts, vehicleKnown: true, vehicleNumber: "RJ14 GA 7788" }, earlierClaim: { route: "hit_and_run", submittedAt: "2026-12-27" } };
+    const letter = formDrafts(found).find((d) => d.id === "inform_office")!;
+    assert.match(letter.body, /On 27 December 2026 I submitted/);
+    assert.match(letter.body, /RJ14 GA 7788/);
+    assert.equal(formDrafts({ ...found, earlierClaim: undefined }).some((d) => d.id === "inform_office"), false);
+  });
+  test("a relation is not a name", () => {
+    for (const word of ["father", "My husband", "पिताजी", "मेरे भाई"]) assert.equal(isOnlyRelation(word), true, word);
+    for (const name of ["Sunita Devi", "रमेश", "Mohan Lal"]) assert.equal(isOnlyRelation(name), false, name);
   });
   test("the insurer gets the FIR only, never the ID or passbook", () => {
     const known: CaseFile = { ...file, route: "mact", facts: { ...file.facts, vehicleKnown: true } };

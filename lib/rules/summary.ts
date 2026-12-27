@@ -39,6 +39,12 @@ export function draftSummary(doc: Pick<GeneratedDoc, "id" | "kind">, file: CaseF
             "This letter goes on top of your file at the claims office. It lists the papers you are giving and asks for a receipt with the date. Keep that receipt.",
             "यह पत्र दावा कार्यालय में आपकी फाइल के ऊपर लगता है। इसमें आपके दिए कागज़ों की सूची है और तारीख वाली रसीद माँगी गई है। वह रसीद संभालकर रखें।",
           );
+    case "inform_office":
+      return t(
+        lang,
+        "You already handed in a hit-and-run claim. This letter tells that office that the vehicle has now been found. Give it to them and keep a stamped copy.",
+        "आप हिट एंड रन का दावा पहले ही जमा कर चुके हैं। यह पत्र उस कार्यालय को बताता है कि गाड़ी अब मिल गई है। इसे वहाँ दें और मुहर लगी कॉपी रखें।",
+      );
     case "checklist":
       return t(
         lang,

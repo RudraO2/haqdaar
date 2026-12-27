@@ -116,7 +116,7 @@ export function Drafts({ file, send, busy }: { file: CaseFile; send: Send; busy:
   const { t, lang } = useLocale();
   const [preview, setPreview] = useState<GeneratedDoc[]>([]);
   const [date, setDate] = useState(file.now);
-  const pack = file.drafts.filter((doc) => doc.kind !== "escalation" && !doc.id.startsWith("request_"));
+  const pack = file.drafts.filter((doc) => doc.kind !== "escalation" && !/^(request_|inform_)/.test(doc.id));
   const hasForm = pack.some((doc) => doc.kind === "claim_form");
   const approved = hasForm && pack.every((doc) => doc.approved);
   return (

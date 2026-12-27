@@ -187,6 +187,7 @@ export function FilePanel({
     [t("Accident date", "हादसे की तारीख"), formatDate(facts.accidentDate, lang)],
     [t("Place", "स्थान"), [facts.accidentPlace, facts.district, facts.state].filter(Boolean).join(", ")],
     [t("FIR number", "एफआईआर नंबर"), facts.firNumber],
+    [t("Vehicle number", "वाहन नंबर"), facts.vehicleNumber],
   ].filter(([, value]) => value);
   return (
     <aside className="file-panel">

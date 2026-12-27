@@ -63,6 +63,17 @@ export function nameWords(name: string): string[] {
     .map((w) => SAME_WORD[w] ?? w);
 }
 
+/** In Latin letters, because nameWords writes Hindi words that way. */
+const RELATIONS = new Set([
+  "father", "dad", "papa", "mother", "mom", "mummy", "husband", "wife", "son", "daughter", "brother", "sister", "uncle", "aunt", "cousin", "friend",
+  "child", "boy", "girl", "man", "woman", "person", "victim", "claimant", "self", "me", "my", "his", "her", "the", "a",
+  "pita", "pitaji", "mata", "mataji", "pati", "patni", "beta", "bete", "beti", "bhai", "bhaiya", "bahan", "chacha", "chachi", "dada", "dadi",
+  "mera", "mere", "meri",
+]);
+
+/** "My father" says who someone is to the family. It is not a name to put on a form. */
+export const isOnlyRelation = (name: string): boolean => nameWords(name).every((word) => RELATIONS.has(word));
+
 /** Collapses the usual spelling choices: Meena/Mina, Suneeta/Sunita, Wasim/Vasim. */
 function soundKey(word: string): string {
   return word

@@ -21,7 +21,7 @@ const amount = (v: unknown): number => (typeof v === "number" && Number.isFinite
 function facts(raw: unknown): CaseFacts {
   if (!isObject(raw)) return {};
   const out: CaseFacts = {};
-  for (const key of ["victimName", "claimantName", "relation", "accidentPlace", "district", "state", "bankAccountName", "firNumber"] as const) {
+  for (const key of ["victimName", "claimantName", "relation", "accidentPlace", "district", "state", "bankAccountName", "firNumber", "vehicleNumber"] as const) {
     const value = maskAadhaar(text(raw[key], 160)).trim();
     if (value) out[key] = value;
   }
@@ -40,6 +40,8 @@ function caseFile(raw: unknown): CaseFile {
   const money: Money | undefined = isObject(raw.money)
     ? { gross: amount(raw.money.gross), deduction: amount(raw.money.deduction), net: amount(raw.money.net), explanation: text(raw.money.explanation, 800) }
     : undefined;
+  const earlierRaw = isObject(raw.earlierClaim) ? raw.earlierClaim : undefined;
+  const earlier = parseDate(earlierRaw?.submittedAt);
   return {
     id: text(raw.id, 40) || "case",
     language: oneOf(raw.language, LANGUAGES.map((l) => l.code), "en-IN"),
@@ -79,6 +81,7 @@ function caseFile(raw: unknown): CaseFile {
     })),
     now: parseDate(raw.now) ?? new Date().toISOString().slice(0, 10),
     submittedAt: parseDate(raw.submittedAt),
+    ...(earlier && { earlierClaim: { route: oneOf(earlierRaw?.route, ["unknown", "hit_and_run", "mact"], "unknown"), submittedAt: earlier } }),
   };
 }
 

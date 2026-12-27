@@ -1,11 +1,11 @@
 import type { CaseFacts, DocType, Lang, Severity } from "@/lib/types";
 import { completenessIssues, dateIssues, doubtIssue, howToGet, joinNames, missingDocuments, missingFacts, nameIssues, requirements } from "@/lib/rules/checklist";
 import { checkClocks, familyClocks, finishClock, isOfficeClock, officeClocks } from "@/lib/rules/clocks";
-import { daysBetween, formatDate, parseDate } from "@/lib/rules/dates";
+import { daysBetween, formatDate, latinDigits, parseDate } from "@/lib/rules/dates";
 import { escalationLetter, formDrafts, nextEscalation, requestLetter, samePersonDeclaration } from "@/lib/rules/drafts";
 import { maskAadhaar } from "@/lib/rules/mask";
 import { computePayable } from "@/lib/rules/money";
-import { findNameConflicts, namesSeen, nameWords, papersOfSomeoneElse, usableDocuments } from "@/lib/rules/names";
+import { findNameConflicts, isOnlyRelation, namesSeen, nameWords, papersOfSomeoneElse, usableDocuments } from "@/lib/rules/names";
 import { decideRoute } from "@/lib/rules/route";
 import { DOC_TYPES, docName, rupees, t } from "@/lib/rules/text";
 import { readyToDraft } from "./audit";
@@ -62,6 +62,7 @@ const FACT_LABELS: Partial<Record<keyof CaseFacts, [string, string]>> = {
   accidentPlace: ["place", "जगह"],
   vehicleKnown: ["vehicle identified", "गाड़ी की पहचान"],
   severity: ["injury", "चोट"],
+  vehicleNumber: ["vehicle number", "गाड़ी का नंबर"],
 };
 
 function recordFacts(s: Session, args: Args): ToolResult {
@@ -72,7 +73,8 @@ function recordFacts(s: Session, args: Args): ToolResult {
   for (const key of ["victimName", "claimantName", "bankAccountName"] as const) {
     const name = str(args[key], 80);
     if (!name) continue;
-    if (isGrounded(s, name)) next[key] = name;
+    if (isOnlyRelation(name)) rejected.push(`${key}: "${name}" is a relation, not a name. Leave it out and ask the family for the name`);
+    else if (isGrounded(s, name)) next[key] = name;
     else rejected.push(`${key}: this name was not said by the family or read on a paper`);
   }
   for (const key of ["relation", "accidentPlace", "district", "state", "firNumber"] as const) {
@@ -90,6 +92,15 @@ function recordFacts(s: Session, args: Args): ToolResult {
   if (args.severity === "death" || args.severity === "grievous") next.severity = args.severity as Severity;
   for (const key of ["vehicleKnown", "hospitalised"] as const) {
     if (typeof args[key] === "boolean") next[key] = args[key];
+  }
+  const plate = str(args.vehicleNumber, 20)?.toUpperCase();
+  if (plate) {
+    const compact = (value: string) => latinDigits(value).toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const said = s.case.history.filter((h) => h.role === "family").some((h) => [h.text, h.en ?? ""].some((line) => compact(line).includes(compact(plate))));
+    if (/\d{3,4}$/.test(compact(plate)) && said) {
+      next.vehicleNumber = plate;
+      next.vehicleKnown = true;
+    } else rejected.push("vehicleNumber: the family did not say this number");
   }
   if (typeof args.hoursSinceAccident === "number" && args.hoursSinceAccident >= 0 && args.hoursSinceAccident < 24 * 365 * 5) {
     next.hoursSinceAccident = Math.round(args.hoursSinceAccident);
@@ -139,11 +150,18 @@ function runRoute(s: Session): ToolResult {
   s.decision = decision;
   s.stale.route = false;
   if (c.route !== decision.route) {
+    const before = c.route;
     c.route = decision.route;
     s.stale.completeness = true;
     s.stale.money = true;
-    for (const id of ["form_i", "form_iv", "petition", "cover_letter", "checklist"]) dropDraft(s, id);
+    for (const id of ["form_i", "form_iv", "petition", "cover_letter", "checklist", "inform_office"]) dropDraft(s, id);
+    c.drafts.filter((d) => d.kind === "escalation").forEach((d) => dropDraft(s, d.id));
     s.stale.forms = false;
+    if (c.submittedAt) {
+      // That claim belongs to the old route. The new one is not handed in yet and has its own deadline.
+      c.earlierClaim = { route: before, submittedAt: c.submittedAt };
+      c.submittedAt = undefined;
+    }
   }
   if (!c.submittedAt) {
     c.clocks = familyClocks(c.route, c.facts, c.now, c.language);
@@ -158,7 +176,18 @@ function runRoute(s: Session): ToolResult {
       decision.route === "hit_and_run"
         ? t(c.language, "Hit-and-run scheme, through the SDO or Tehsildar", "हिट एंड रन योजना, एसडीओ या तहसीलदार के ज़रिए")
         : t(c.language, "Motor Accident Claims Tribunal", "मोटर दुर्घटना दावा अधिकरण"),
-    data: { route: decision.route, reason, who_applies: applicant, cashless, time_limit: timeNote, ask_family: needs },
+    data: {
+      route: decision.route,
+      reason,
+      who_applies: applicant,
+      cashless,
+      time_limit: timeNote,
+      ask_family: needs,
+      ...(c.earlierClaim?.route === "hit_and_run" &&
+        decision.route === "mact" && {
+          earlier_claim: `The family handed in a hit-and-run claim on ${formatDate(c.earlierClaim.submittedAt)}. draft_forms also writes a letter that tells the Claims Enquiry Officer that the vehicle is known. By Form IV, hit-and-run money must be returned if other compensation is awarded. Tell the family both things.`,
+        }),
+    },
   };
 }
 
@@ -499,6 +528,7 @@ export const TOOLS: Record<string, Tool> = {
       state: text("State, only if the family said it"),
       severity: { type: "string", enum: ["death", "grievous"], description: "grievous covers fractures and other serious injury" },
       vehicleKnown: { type: "boolean" },
+      vehicleNumber: text("Registration number of the vehicle that hit them, only if the family said it. Never the number of their own vehicle."),
       hospitalised: { type: "boolean" },
       hoursSinceAccident: { type: "number", description: "Only for very recent accidents" },
       firNumber: text("FIR number"),

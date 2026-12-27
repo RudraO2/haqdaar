@@ -85,7 +85,7 @@ function values(c: CaseFile) {
     firDate: field(c, "firDate", "fir") ?? BLANK,
     hospital: calm(field(c, "hospital", "post_mortem", "injury_report", "discharge_summary", "hospital_bill") ?? (/hospital|medical|clinic|अस्पताल|चिकित्सा/i.test(placeOfDeath ?? "") ? placeOfDeath : undefined)) ?? BLANK,
     injury: field(c, "injuries", "post_mortem", "injury_report", "discharge_summary") ?? BLANK,
-    vehicle: field(c, "vehicleNumber", "fir") ?? BLANK,
+    vehicle: field(c, "vehicleNumber", "fir") ?? c.facts.vehicleNumber ?? BLANK,
     insurer: field(c, "insurer", "fir") ?? BLANK,
     bill: bill ? rupees(bill) : BLANK,
     today: formatDate(c.now, lang),
@@ -305,9 +305,48 @@ function checklist(c: CaseFile): Draft {
   };
 }
 
+/** The vehicle was found after a hit-and-run claim was handed in. The office has to know. */
+function informOffice(c: CaseFile, submittedAt: string): Draft {
+  const v = values(c);
+  const { lang } = v;
+  const filed = formatDate(submittedAt, lang);
+  return {
+    id: "inform_office",
+    kind: "cover_letter",
+    title: t(lang, "Letter to the claims office: the vehicle has been found", "दावा कार्यालय को पत्र: गाड़ी मिल गई है"),
+    body: [
+      `${t(lang, "To", "सेवा में")},`,
+      t(lang, `The Claims Enquiry Officer (SDO / Tehsildar)\nFor the place of the accident: ${v.place}`, `दावा जाँच अधिकारी (एसडीओ / तहसीलदार)\nदुर्घटना की जगह: ${v.place}`),
+      "",
+      `${t(lang, "Date", "तारीख")}: ${v.today}`,
+      `${t(lang, "Subject", "विषय")}: ${t(lang, `Vehicle identified, hit-and-run claim of ${v.victim}, FIR ${v.fir}`, `गाड़ी की पहचान हुई, ${v.victim} का हिट एंड रन दावा, एफआईआर ${v.fir}`)}`,
+      "",
+      `${t(lang, "Sir / Madam", "महोदय / महोदया")},`,
+      "",
+      t(
+        lang,
+        `On ${filed} I submitted a claim under the Hit and Run Scheme, 2022 for ${v.victim}. The vehicle in the accident of ${v.accidentDate} at ${v.place} has now been identified. Its number is ${v.vehicle}. I am preparing a claim before the Motor Accident Claims Tribunal.`,
+        `मैंने ${filed} को ${v.victim} के लिए हिट एंड रन योजना, 2022 के तहत दावा जमा किया था। ${v.accidentDate} को ${v.place} में हुई दुर्घटना की गाड़ी की अब पहचान हो गई है। उसका नंबर ${v.vehicle} है। मैं मोटर दुर्घटना दावा अधिकरण के लिए दावा तैयार कर रहा/रही हूँ।`,
+      ),
+      "",
+      t(
+        lang,
+        "Please record this on my application and tell me in writing what happens to it. As I undertook in Form IV, I will return any amount paid under the scheme if I am awarded other compensation.",
+        "कृपया इसे मेरे आवेदन में दर्ज करें और लिखकर बताएँ कि आवेदन का आगे क्या होगा। फॉर्म IV में दिए वचन के अनुसार, कोई और मुआवज़ा मिलने पर मैं योजना से मिली राशि लौटा दूँगा/दूँगी।",
+      ),
+      "",
+      `${v.own ? v.victim : v.claimant}`,
+      `${t(lang, "Application number", "आवेदन संख्या")}: ${BLANK}    ${t(lang, "Mobile", "मोबाइल")}: ${BLANK}    ${t(lang, "Signature", "हस्ताक्षर")}: ${BLANK}`,
+    ].join("\n"),
+  };
+}
+
 export function formDrafts(c: CaseFile): Draft[] {
   if (c.route === "hit_and_run") return [formI(c), formIV(c), coverLetter(c), checklist(c)];
-  if (c.route === "mact") return [petition(c), coverLetter(c), checklist(c)];
+  if (c.route === "mact") {
+    const changed = c.earlierClaim?.route === "hit_and_run" ? [informOffice(c, c.earlierClaim.submittedAt)] : [];
+    return [petition(c), coverLetter(c), checklist(c), ...changed];
+  }
   return [];
 }
 

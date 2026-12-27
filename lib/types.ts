@@ -66,6 +66,8 @@ export interface CaseFacts {
   state?: string;
   severity?: Severity;
   vehicleKnown?: boolean;
+  /** Registration number the family gave for the vehicle that hit them. */
+  vehicleNumber?: string;
   hospitalised?: boolean;
   hoursSinceAccident?: number;
   treatmentCostPaidByScheme?: number;
@@ -103,6 +105,8 @@ export interface CaseFile {
   /** Simulated "today" for the demo's fast-forward. ISO date. */
   now: string;
   submittedAt?: string;
+  /** A claim handed in before the route changed, for example before the police found the vehicle. */
+  earlierClaim?: { route: Route; submittedAt: string };
 }
 
 export type ClientEvent =

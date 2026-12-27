@@ -84,7 +84,7 @@ export function completenessIssues(route: Route, facts: CaseFacts, documents: Ca
   const details: Issue[] = missingFacts(facts, lang).map(({ key, label }) => ({
     id: `fact:${key}`,
     severity: "warning",
-    title: t(lang, `The form needs the ${label}`, `फॉर्म के लिए चाहिए: ${label}`),
+    title: t(lang, `Needed for the form: ${label}`, `फॉर्म के लिए चाहिए: ${label}`),
     fix: t(lang, "Tell me here and I will add it to the form.", "मुझे यहाँ बताएँ, मैं फॉर्म में जोड़ दूँगा।"),
   }));
   return [...papers, ...details];
